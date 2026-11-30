@@ -102,7 +102,7 @@
     }
 
     .nav-inner {
-      max-width: 1080px;
+      max-width: 1140px;
       margin: 0 auto;
       padding: 11px 20px;
       display: flex;
@@ -223,11 +223,11 @@
 
     /* Main Workspace Grid */
     .workspace {
-      max-width: 1080px;
+      max-width: 1140px;
       margin: 0 auto;
       padding: 22px 20px 56px;
       display: grid;
-      grid-template-columns: 350px minmax(0, 1fr);
+      grid-template-columns: 400px minmax(0, 1fr);
       gap: 22px;
       align-items: start;
     }
@@ -304,20 +304,26 @@
     }
 
     .composer-footer {
-      padding: 10px 12px;
+      padding: 9px 10px;
       background: var(--surface-2);
       border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
     }
 
     .composer-tools {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .composer-tools button.sm {
+      padding: 5px 8px;
+      gap: 5px;
     }
 
     /* Buttons */
@@ -1097,7 +1103,11 @@
         <ul class="guide-list">
           <li>
             <span class="guide-dot" style="background: var(--accent);"></span>
-            <span>Press <strong>Ctrl+V</strong> anywhere on the page to share text or screenshots.</span>
+            <span>Press <strong>Ctrl+V</strong> anywhere on the page to share text, screenshots, or .txt files.</span>
+          </li>
+          <li>
+            <span class="guide-dot" style="background: var(--amber);"></span>
+            <span>Press <strong>Ctrl+C</strong> anywhere (with nothing selected) to copy the top clip.</span>
           </li>
           <li>
             <span class="guide-dot" style="background: var(--emerald);"></span>
@@ -1972,6 +1982,23 @@
       if (active === textInput || active === quickPastePad || active === searchInput) return;
       const handled = await handleClipboardDataTransfer(e.clipboardData);
       if (handled) e.preventDefault();
+    });
+
+    // Global Ctrl+C / Cmd+C copies the latest (topmost) item when no text is selected or edited.
+    window.addEventListener("keydown", async (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "c") return;
+      const active = document.activeElement;
+      const isEditing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable);
+      if (isEditing) return;
+      const sel = window.getSelection ? window.getSelection().toString() : "";
+      if (sel.length > 0) return;
+      if (currentItems.length === 0) return;
+
+      e.preventDefault();
+      const topItem = currentItems[0];
+      const topBtn = itemsList.querySelector(".btn-copy-big");
+      if (topItem.kind === "image") await copyImage(topItem.imageUrl, topBtn);
+      else await copyText(topItem.text || "", topBtn);
     });
 
     imagePickBtn.addEventListener("click", () => imageFileInput.click());
