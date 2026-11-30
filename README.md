@@ -79,7 +79,25 @@ journalctl --user -u airclipboard -f
 curl -fsSL https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/uninstall.sh | bash
 ```
 
-### 2. Run Directly Without Installing
+### 2. One-Command Windows Install (Auto-Start on Login)
+
+Downloads `airclipboard-windows-amd64.exe` from the latest GitHub Release into `%LOCALAPPDATA%\AirClipboard\`, stores data in `%LOCALAPPDATA%\AirClipboard\data\`, adds a hidden auto-start launcher in your Windows Startup folder (no Go or Admin rights required), and starts immediately in the background:
+
+```powershell
+irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install.ps1 | iex
+```
+
+Custom port or data directory:
+```powershell
+$env:AIRCLIPBOARD_PORT="8080"; $env:AIRCLIPBOARD_DATA_DIR="D:\AirClipboardData"; irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install.ps1 | iex
+```
+
+**Uninstall (Windows):**
+```powershell
+irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/uninstall.ps1 | iex
+```
+
+### 3. Run Directly Without Installing
 
 ```bash
 git clone https://github.com/ChandonSK/AirClipboard.git
@@ -87,7 +105,7 @@ cd AirClipboard
 go run .
 ```
 
-### 3. Or Build a Standalone Binary
+### 4. Or Build a Standalone Binary
 
 **Linux / macOS:**
 ```bash
