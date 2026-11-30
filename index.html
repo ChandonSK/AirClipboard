@@ -749,6 +749,55 @@
       gap: 5px;
     }
 
+    .item-body {
+      display: flex;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .item-content {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    button.btn-copy-big {
+      flex: 0 0 auto;
+      min-width: 112px;
+      min-height: 46px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+      font-size: 0.9rem;
+      font-weight: 700;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.08s ease, box-shadow 0.14s ease;
+    }
+
+    button.btn-copy-big:hover {
+      background: var(--accent-grad);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: var(--shadow-btn);
+    }
+
+    button.btn-copy-big.copied {
+      background: var(--emerald);
+      color: #ffffff;
+      border-color: transparent;
+      box-shadow: 0 4px 12px var(--emerald-soft);
+    }
+
+    button.btn-copy-big svg.ico {
+      width: 17px;
+      height: 17px;
+    }
+
     .item-text {
       margin: 0;
       padding: 11px 13px;
@@ -761,7 +810,20 @@
       font-size: 0.85rem;
       color: var(--text);
       max-height: 320px;
+      min-height: 100%;
       overflow: auto;
+    }
+
+    @media (max-width: 520px) {
+      .item-body {
+        flex-direction: column;
+      }
+      button.btn-copy-big {
+        flex-direction: row;
+        width: 100%;
+        min-height: 44px;
+        gap: 8px;
+      }
     }
 
     .item-text a {
@@ -1378,11 +1440,15 @@
 
     function flashButton(btn, label) {
       if (!btn) return;
-      const orig = btn.dataset.origLabel || btn.textContent;
-      btn.dataset.origLabel = orig;
-      btn.textContent = label;
-      setTimeout(() => {
-        btn.textContent = orig;
+      const labelEl = btn.querySelector(".copy-label") || btn;
+      const orig = labelEl.dataset.origLabel || labelEl.textContent;
+      labelEl.dataset.origLabel = orig;
+      labelEl.textContent = label;
+      btn.classList.add("copied");
+      clearTimeout(btn._flashTimer);
+      btn._flashTimer = setTimeout(() => {
+        labelEl.textContent = orig;
+        btn.classList.remove("copied");
       }, 1400);
     }
 
@@ -1493,16 +1559,6 @@
         const actions = document.createElement("div");
         actions.className = "item-actions";
 
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.className = "sm";
-        copyBtn.textContent = "Copy";
-        copyBtn.addEventListener("click", () => {
-          if (item.kind === "image") copyImage(item.imageUrl, copyBtn);
-          else copyText(item.text || "", copyBtn);
-        });
-        actions.appendChild(copyBtn);
-
         if (item.kind === "image") {
           const dl = document.createElement("a");
           dl.className = "btn-link sm";
@@ -1522,6 +1578,12 @@
         head.appendChild(actions);
         card.appendChild(head);
 
+        const body = document.createElement("div");
+        body.className = "item-body";
+
+        const content = document.createElement("div");
+        content.className = "item-content";
+
         if (item.kind === "image") {
           const wrap = document.createElement("div");
           wrap.className = "item-image-wrap";
@@ -1535,14 +1597,26 @@
             lightbox.showModal();
           });
           wrap.appendChild(img);
-          card.appendChild(wrap);
+          content.appendChild(wrap);
         } else {
           const pre = document.createElement("pre");
           pre.className = "item-text";
           renderSafeText(pre, item.text || "");
-          card.appendChild(pre);
+          content.appendChild(pre);
         }
 
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-copy-big";
+        copyBtn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="copy-label">Copy</span>';
+        copyBtn.addEventListener("click", () => {
+          if (item.kind === "image") copyImage(item.imageUrl, copyBtn);
+          else copyText(item.text || "", copyBtn);
+        });
+
+        body.appendChild(content);
+        body.appendChild(copyBtn);
+        card.appendChild(body);
         itemsList.appendChild(card);
       }
     }
