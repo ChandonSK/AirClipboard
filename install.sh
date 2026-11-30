@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO_URL="${AIRCLIPBOARD_REPO:-https://github.com/ChandonSK/AirClipboard.git}"
 PORT="${AIRCLIPBOARD_PORT:-5003}"
+USE_TLS="${AIRCLIPBOARD_TLS:-0}"
 BIN_DIR="${HOME}/.local/bin"
 BIN_PATH="${BIN_DIR}/airclipboard"
 DATA_DIR="${AIRCLIPBOARD_DATA_DIR:-${HOME}/.local/share/airclipboard}"
@@ -53,6 +54,13 @@ has_systemd_user() {
   systemctl --user list-units >/dev/null 2>&1
 }
 
+TLS_FLAG=""
+SCHEME="http"
+if [[ "${USE_TLS}" == "1" || "${USE_TLS}" == "true" ]]; then
+  TLS_FLAG=" -tls"
+  SCHEME="https"
+fi
+
 # Set up systemd user service for automatic startup without sudo.
 if has_systemd_user; then
   mkdir -p "${SERVICE_DIR}"
@@ -64,7 +72,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=${BIN_PATH} -port ${PORT} -data ${DATA_DIR}
+ExecStart=${BIN_PATH} -port ${PORT} -data ${DATA_DIR}${TLS_FLAG}
 Restart=on-failure
 RestartSec=3
 
@@ -86,15 +94,15 @@ EOF
 else
   echo ""
   echo "Warning: systemd user session not detected; skipped auto-start service."
-  echo "Run manually with: ${BIN_PATH} -port ${PORT} -data ${DATA_DIR}"
+  echo "Run manually with: ${BIN_PATH} -port ${PORT} -data ${DATA_DIR}${TLS_FLAG}"
 fi
 
 echo ""
-echo "Open in browser: http://localhost:${PORT}"
+echo "Open in browser: ${SCHEME}://localhost:${PORT}"
 if command -v hostname >/dev/null 2>&1; then
   for ip in $(hostname -I 2>/dev/null || true); do
     if [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      echo "LAN access URL:  http://${ip}:${PORT}"
+      echo "LAN access URL:  ${SCHEME}://${ip}:${PORT}"
     fi
   done
 fi

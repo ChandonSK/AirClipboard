@@ -2,16 +2,22 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"database/sql"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"math/big"
 	"net"
 	"net/http"
 	"net/netip"
@@ -507,6 +513,7 @@ type Server struct {
 	store          *Store
 	port           string
 	allowPublic    bool
+	useTLS         bool
 	maxUploadBytes int64
 }
 
@@ -569,11 +576,16 @@ func (srv *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (srv *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	scheme := "http"
+	if srv.useTLS {
+		scheme = "https"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"port":        srv.port,
 		"lanOnly":     !srv.allowPublic,
+		"tls":         srv.useTLS,
 		"maxUploadMB": srv.maxUploadBytes >> 20,
-		"urls":        getLANURLs(srv.port),
+		"urls":        getLANURLs(srv.port, scheme),
 	})
 }
 
@@ -1009,11 +1021,11 @@ func newID() string {
 	return fmt.Sprintf("%d-%s", time.Now().UnixMilli(), hex.EncodeToString(b[:]))
 }
 
-func getLANURLs(port string) []string {
-	var urls []string
+func getLANIPs() []net.IP {
+	var ips []net.IP
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return urls
+		return ips
 	}
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
@@ -1032,10 +1044,117 @@ func getLANURLs(port string) []string {
 			if v4 == nil {
 				continue
 			}
-			urls = append(urls, fmt.Sprintf("http://%s:%s", v4.String(), port))
+			ips = append(ips, v4)
 		}
 	}
+	return ips
+}
+
+func getLANURLs(port, scheme string) []string {
+	ips := getLANIPs()
+	urls := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		urls = append(urls, fmt.Sprintf("%s://%s:%s", scheme, ip.String(), port))
+	}
 	return urls
+}
+
+func certCoversCurrentLAN(certPath string, lanIPs []net.IP) bool {
+	raw, err := os.ReadFile(certPath)
+	if err != nil {
+		return false
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	// Regenerate if expired or within 30 days of expiry.
+	if time.Until(cert.NotAfter) < 30*24*time.Hour {
+		return false
+	}
+	for _, ip := range lanIPs {
+		found := false
+		for _, certIP := range cert.IPAddresses {
+			if certIP.Equal(ip) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func ensureSelfSignedCert(certPath, keyPath string) error {
+	lanIPs := getLANIPs()
+	if _, err := os.Stat(keyPath); err == nil && certCoversCurrentLAN(certPath, lanIPs) {
+		return nil
+	}
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return fmt.Errorf("generate key: %w", err)
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return fmt.Errorf("generate serial: %w", err)
+	}
+
+	ipSANs := []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	ipSANs = append(ipSANs, lanIPs...)
+
+	now := time.Now()
+	tmpl := x509.Certificate{
+		SerialNumber: serial,
+		Subject: pkix.Name{
+			CommonName:   "AirClipboard Local",
+			Organization: []string{"AirClipboard"},
+		},
+		NotBefore:             now.Add(-1 * time.Hour),
+		NotAfter:              now.Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageKeyEncipherment | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           ipSANs,
+	}
+
+	derBytes, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &priv.PublicKey, priv)
+	if err != nil {
+		return fmt.Errorf("create certificate: %w", err)
+	}
+	keyBytes, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		return fmt.Errorf("marshal private key: %w", err)
+	}
+
+	certOut, err := os.OpenFile(certPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return fmt.Errorf("write cert: %w", err)
+	}
+	if err := pem.Encode(certOut, &pem.Block{Type: "CERTIFICATE", Bytes: derBytes}); err != nil {
+		certOut.Close()
+		return err
+	}
+	if err := certOut.Close(); err != nil {
+		return err
+	}
+
+	keyOut, err := os.OpenFile(keyPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return fmt.Errorf("write key: %w", err)
+	}
+	if err := pem.Encode(keyOut, &pem.Block{Type: "EC PRIVATE KEY", Bytes: keyBytes}); err != nil {
+		keyOut.Close()
+		return err
+	}
+	return keyOut.Close()
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -1049,10 +1168,13 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func main() {
-	port := flag.String("port", "5003", "HTTP port to listen on")
+	port := flag.String("port", "5003", "HTTP/HTTPS port to listen on")
 	dataDir := flag.String("data", "./data", "Directory for storing SQLite DB and uploaded files")
 	allowPublic := flag.Bool("allow-public", false, "Allow non-LAN/public IP addresses (disabled by default)")
 	maxMB := flag.Int("max-mb", defaultMaxUploadMB, "Max file upload size in MB (0 for unlimited)")
+	useTLS := flag.Bool("tls", false, "Enable HTTPS with an auto-generated self-signed TLS certificate")
+	certFile := flag.String("cert", "", "Path to TLS certificate PEM (optional)")
+	keyFile := flag.String("key", "", "Path to TLS private key PEM (optional)")
 	flag.Parse()
 
 	store, err := NewStore(*dataDir)
@@ -1067,6 +1189,20 @@ func main() {
 	} else {
 		srv.maxUploadBytes = int64(*maxMB) << 20
 	}
+
+	enableTLS := *useTLS || (*certFile != "" && *keyFile != "")
+	srv.useTLS = enableTLS
+
+	certPath := *certFile
+	keyPath := *keyFile
+	if enableTLS && (certPath == "" || keyPath == "") {
+		certPath = filepath.Join(*dataDir, "cert.pem")
+		keyPath = filepath.Join(*dataDir, "key.pem")
+		if err := ensureSelfSignedCert(certPath, keyPath); err != nil {
+			log.Fatalf("init TLS certificate: %v", err)
+		}
+	}
+
 	httpServer := &http.Server{
 		Addr:              ":" + *port,
 		Handler:           srv.Handler(),
@@ -1078,11 +1214,21 @@ func main() {
 		if *allowPublic {
 			mode = "All IPs allowed"
 		}
-		log.Printf("AirClipboard (%s) running on http://localhost:%s", mode, *port)
-		for _, u := range getLANURLs(*port) {
+		scheme := "http"
+		if enableTLS {
+			scheme = "https"
+		}
+		log.Printf("AirClipboard (%s, %s) running on %s://localhost:%s", mode, strings.ToUpper(scheme), scheme, *port)
+		for _, u := range getLANURLs(*port, scheme) {
 			log.Printf("LAN access URL: %s", u)
 		}
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if enableTLS {
+			err = httpServer.ListenAndServeTLS(certPath, keyPath)
+		} else {
+			err = httpServer.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
 	}()

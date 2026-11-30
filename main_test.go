@@ -424,6 +424,35 @@ func TestGenericFileUploadServeAndDelete(t *testing.T) {
 	}
 }
 
+func TestEnsureSelfSignedCert(t *testing.T) {
+	dir := t.TempDir()
+	certPath := filepath.Join(dir, "cert.pem")
+	keyPath := filepath.Join(dir, "key.pem")
+
+	if err := ensureSelfSignedCert(certPath, keyPath); err != nil {
+		t.Fatalf("ensureSelfSignedCert: %v", err)
+	}
+	info1, err := os.Stat(certPath)
+	if err != nil {
+		t.Fatalf("cert missing: %v", err)
+	}
+	if _, err := os.Stat(keyPath); err != nil {
+		t.Fatalf("key missing: %v", err)
+	}
+	if !certCoversCurrentLAN(certPath, getLANIPs()) {
+		t.Fatalf("expected generated cert to cover current LAN IPs")
+	}
+
+	// Second call should reuse the existing certificate rather than regenerating it.
+	if err := ensureSelfSignedCert(certPath, keyPath); err != nil {
+		t.Fatalf("ensureSelfSignedCert reuse: %v", err)
+	}
+	info2, _ := os.Stat(certPath)
+	if !info1.ModTime().Equal(info2.ModTime()) {
+		t.Fatalf("expected cert to be reused without regeneration")
+	}
+}
+
 func TestLANOnlyMiddleware(t *testing.T) {
 	srv, _ := newTestServer(t)
 	handler := srv.Handler()

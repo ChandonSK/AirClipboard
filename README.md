@@ -170,6 +170,21 @@ Open the printed `http://192.168.x.x:5003` URL in any browser on your phone, Ubu
 | `-data`         | `./data` | Directory where `airclipboard.db` and `uploads/` are stored                         |
 | `-allow-public` | `false`  | Set `-allow-public=true` only if you intentionally want to allow non-LAN/public IPs |
 | `-max-mb`       | `200`    | Maximum upload size in MB (`0` for unlimited)                                       |
+| `-tls`          | `false`  | Enable HTTPS with auto-generated self-signed TLS cert (unlocks full LAN clipboard)  |
+| `-cert`         | `""`     | Optional custom TLS certificate PEM path                                            |
+| `-key`          | `""`     | Optional custom TLS private key PEM path                                            |
+
+Example with HTTPS enabled (recommended for 1-click Image Copy & Direct Paste across all LAN devices):
+
+```bash
+./airclipboard -tls
+```
+
+Or install as a service with HTTPS enabled (`AIRCLIPBOARD_TLS=1`):
+
+```bash
+AIRCLIPBOARD_TLS=1 bash install.sh
+```
 
 Example with custom port and data path:
 

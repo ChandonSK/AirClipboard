@@ -1,6 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $Port = if ($env:AIRCLIPBOARD_PORT) { $env:AIRCLIPBOARD_PORT } else { "5003" }
+$UseTLS = ($env:AIRCLIPBOARD_TLS -eq "1" -or $env:AIRCLIPBOARD_TLS -eq "true")
+$Scheme = if ($UseTLS) { "https" } else { "http" }
+$TlsArg = if ($UseTLS) { " -tls" } else { "" }
 $InstallDir = Join-Path $env:LOCALAPPDATA "AirClipboard"
 $ExePath = Join-Path $InstallDir "airclipboard.exe"
 $DataDir = if ($env:AIRCLIPBOARD_DATA_DIR) { $env:AIRCLIPBOARD_DATA_DIR } else { Join-Path $InstallDir "data" }
@@ -43,7 +46,7 @@ if (-not $builtLocal) {
 # Create a hidden startup launcher in the Windows Startup folder (no admin needed).
 $vbsContent = @"
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.Run """$ExePath"" -port $Port -data ""$DataDir""", 0, False
+WshShell.Run """$ExePath"" -port $Port -data ""$DataDir""$TlsArg", 0, False
 "@
 Set-Content -Path $StartupVbs -Value $vbsContent -Encoding ASCII
 
@@ -58,7 +61,9 @@ if ($isAdmin -and (Get-Command New-NetFirewallRule -ErrorAction SilentlyContinue
 }
 
 # Start AirClipboard immediately in the background.
-Start-Process -FilePath $ExePath -ArgumentList @("-port", $Port, "-data", $DataDir) -WindowStyle Hidden
+$procArgs = @("-port", $Port, "-data", $DataDir)
+if ($UseTLS) { $procArgs += "-tls" }
+Start-Process -FilePath $ExePath -ArgumentList $procArgs -WindowStyle Hidden
 Start-Sleep -Milliseconds 400
 
 Write-Host ""
@@ -67,14 +72,14 @@ Write-Host "Executable:     $ExePath"
 Write-Host "Data directory: $DataDir"
 Write-Host "Startup entry:  $StartupVbs"
 Write-Host ""
-Write-Host "Open in browser: http://localhost:$Port"
+Write-Host "Open in browser: ${Scheme}://localhost:$Port"
 
 try {
     $ips = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -ne "127.0.0.1" -and $_.IPAddress -notlike "169.254.*" -and $_.PrefixOrigin -ne "WellKnown" } |
         Select-Object -ExpandProperty IPAddress -Unique
     foreach ($ip in $ips) {
-        Write-Host "LAN access URL:  http://${ip}:${Port}"
+        Write-Host "LAN access URL:  ${Scheme}://${ip}:${Port}"
     }
 } catch {}
 
