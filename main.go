@@ -412,6 +412,46 @@ func (s *Store) Add(item ClipItem) error {
 	return nil
 }
 
+func (s *Store) GetByPosition(pos int) (ClipItem, bool, error) {
+	if pos < 1 {
+		return ClipItem{}, false, nil
+	}
+	return s.scanSingleRow(`
+		SELECT id, kind, text, image_url, file_url, file_name, mime_type, size, device, created_date, created_at
+		FROM clips
+		ORDER BY created_at DESC
+		LIMIT 1 OFFSET ?
+	`, pos-1)
+}
+
+func (s *Store) GetByID(id string) (ClipItem, bool, error) {
+	return s.scanSingleRow(`
+		SELECT id, kind, text, image_url, file_url, file_name, mime_type, size, device, created_date, created_at
+		FROM clips
+		WHERE id = ?
+	`, id)
+}
+
+func (s *Store) scanSingleRow(query string, arg any) (ClipItem, bool, error) {
+	var it ClipItem
+	var createdNano int64
+	err := s.db.QueryRow(query, arg).Scan(
+		&it.ID, &it.Kind, &it.Text, &it.ImageURL, &it.FileURL, &it.FileName,
+		&it.MimeType, &it.Size, &it.Device, &it.CreatedDate, &createdNano,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ClipItem{}, false, nil
+	}
+	if err != nil {
+		return ClipItem{}, false, err
+	}
+	it.CreatedAt = time.Unix(0, createdNano)
+	if it.CreatedDate == "" {
+		it.CreatedDate = it.CreatedAt.In(time.Local).Format("2006-01-02")
+	}
+	return it, true, nil
+}
+
 func (s *Store) Delete(id string) (bool, error) {
 	var kind, imageURL, fileURL, fileName string
 	err := s.db.QueryRow(`SELECT kind, image_url, file_url, file_name FROM clips WHERE id = ?`, id).
@@ -529,6 +569,9 @@ func NewServer(store *Store, port string, allowPublic bool) *Server {
 func (srv *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", srv.handleIndex)
+	mux.HandleFunc("GET /last", srv.handleGetLast)
+	mux.HandleFunc("GET /id/{ref}", srv.handleGetByRef)
+	mux.HandleFunc("POST /post", srv.handleQuickPost)
 	mux.HandleFunc("GET /api/info", srv.handleInfo)
 	mux.HandleFunc("GET /api/items", srv.handleListItems)
 	mux.HandleFunc("POST /api/items", srv.handleCreateItem)
@@ -587,6 +630,131 @@ func (srv *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"maxUploadMB": srv.maxUploadBytes >> 20,
 		"urls":        getLANURLs(srv.port, scheme),
 	})
+}
+
+func (srv *Server) handleGetLast(w http.ResponseWriter, r *http.Request) {
+	item, ok, err := srv.store.GetByPosition(1)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load latest clip")
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "no clips available")
+		return
+	}
+	srv.serveClipResponse(w, r, item)
+}
+
+func (srv *Server) handleGetByRef(w http.ResponseWriter, r *http.Request) {
+	ref := strings.TrimSpace(r.PathValue("ref"))
+	if ref == "" {
+		writeError(w, http.StatusBadRequest, "missing clip id or order")
+		return
+	}
+
+	var (
+		item ClipItem
+		ok   bool
+		err  error
+	)
+	if pos, convErr := strconv.Atoi(ref); convErr == nil && pos >= 1 && !strings.Contains(ref, "-") {
+		item, ok, err = srv.store.GetByPosition(pos)
+	} else {
+		item, ok, err = srv.store.GetByID(ref)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load clip")
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "clip not found")
+		return
+	}
+	srv.serveClipResponse(w, r, item)
+}
+
+func (srv *Server) serveClipResponse(w http.ResponseWriter, r *http.Request, item ClipItem) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("json") == "1" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+		writeJSON(w, http.StatusOK, item)
+		return
+	}
+
+	switch item.Kind {
+	case "text":
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, item.Text)
+	case "image":
+		stored := filepath.Base(item.ImageURL)
+		if stored == "" || stored == "." || stored == ".." {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(srv.store.uploadsDir, stored))
+	case "file":
+		stored := filepath.Base(item.FileURL)
+		if stored == "" || stored == "." || stored == ".." {
+			http.NotFound(w, r)
+			return
+		}
+		dlName := strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(item.FileName)
+		if dlName == "" {
+			dlName = stored
+		}
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, dlName))
+		w.Header().Set("Content-Security-Policy", "sandbox")
+		http.ServeFile(w, r, filepath.Join(srv.store.uploadsDir, stored))
+	default:
+		writeJSON(w, http.StatusOK, item)
+	}
+}
+
+func (srv *Server) handleQuickPost(w http.ResponseWriter, r *http.Request) {
+	if srv.maxUploadBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, srv.maxUploadBytes)
+	}
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	device := detectDevice(r.UserAgent())
+
+	// Delegate JSON and multipart uploads to the standard creation flow (with smart file routing).
+	if strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "multipart/form-data") {
+		srv.handleCreateItem(w, r)
+		return
+	}
+
+	// Accept raw plain text directly from curl -d / editors / scripts.
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxTextFileBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to read request body")
+		return
+	}
+	if len(raw) > maxTextFileBytes {
+		writeError(w, http.StatusBadRequest, "text payload too large (max 10MB)")
+		return
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		writeError(w, http.StatusBadRequest, "request body cannot be empty")
+		return
+	}
+
+	item := ClipItem{
+		ID:        newID(),
+		Kind:      "text",
+		Text:      string(raw),
+		Device:    device,
+		CreatedAt: time.Now(),
+	}
+	if err := srv.store.Add(item); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save text item")
+		return
+	}
+	if r.URL.Query().Get("raw") == "1" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, item.ID)
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
 }
 
 func (srv *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
@@ -648,7 +816,21 @@ func (srv *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 		}
 		if file, header, err := r.FormFile("file"); err == nil {
 			defer file.Close()
-			item, status, errMsg := srv.saveGenericFile(file, header.Filename, header.Header.Get("Content-Type"), device)
+			var (
+				item   ClipItem
+				status int
+				errMsg string
+			)
+			hMime := strings.ToLower(header.Header.Get("Content-Type"))
+			ext := strings.ToLower(filepath.Ext(header.Filename))
+			switch {
+			case strings.HasPrefix(hMime, "image/") || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".bmp":
+				item, status, errMsg = srv.saveImageFile(file, header.Filename, hMime, device)
+			case strings.HasPrefix(hMime, "text/plain") || ext == ".txt":
+				item, status, errMsg = srv.saveTextFile(file, header.Filename, hMime, device)
+			default:
+				item, status, errMsg = srv.saveGenericFile(file, header.Filename, header.Header.Get("Content-Type"), device)
+			}
 			if errMsg != "" {
 				writeError(w, status, errMsg)
 				return
@@ -998,6 +1180,8 @@ func allowedImageExt(detectedMime, headerMime, origName string) (string, bool) {
 func detectDevice(ua string) string {
 	l := strings.ToLower(ua)
 	switch {
+	case strings.Contains(l, "curl"), strings.Contains(l, "wget"), strings.Contains(l, "httpie"), strings.Contains(l, "python"), strings.Contains(l, "go-http-client"):
+		return "CLI"
 	case strings.Contains(l, "iphone"):
 		return "iPhone"
 	case strings.Contains(l, "ipad"):

@@ -201,15 +201,29 @@ Example with custom port and data path:
   - `data/airclipboard.db` — SQLite database (WAL mode) storing clip metadata and text.
   - `data/uploads/` — Uploaded image files stored on disk (never bloated inside SQLite).
   - Deleting an item or clearing all removes both the database record and the image file from disk.
-- **API Endpoints**:
+- **API Endpoints & Quick CLI / Editor Integration**:
   - `GET /` — Embedded web UI
-  - `GET /api/info` — Port, `lanOnly` status, and detected LAN URLs
+  - `GET /last` — Returns raw content of the latest clip (`text/plain`, image bytes, or file download); append `?json=1` (or `Accept: application/json`) for JSON metadata
+  - `GET /id/{n}` — Returns raw content (or JSON with `?json=1`) by 1-based list order (`/id/1`, `/id/4`) or exact clip ID
+  - `POST /post` — Quick-create from raw plain-text body, JSON (`{"text":"..."}`), or multipart (`file`, `image`, `txt`)
+  - `GET /api/info` — Port, `lanOnly` status, `tls` status, and detected LAN URLs
   - `GET /api/items?q=&kind=&from=&to=&limit=50&offset=0` — Search, filter by type/date range, and paginated clip list
-  - `POST /api/items` — Create text (`application/json`) or upload image (`multipart/form-data`)
+  - `POST /api/items` — Create text (`application/json`) or upload image/file (`multipart/form-data`)
   - `DELETE /api/items/{id}` — Delete a single item
   - `DELETE /api/items` — Clear all items
   - `GET /api/events` — Server-Sent Events (SSE) stream for live multi-device sync
-  - `GET /uploads/{file}` — Serve stored images
+  - `GET /uploads/{file}` — Serve stored images/files
+
+```bash
+# Quick paste from terminal / scripts
+curl -k -X POST -d "hello from terminal" https://localhost:5003/post
+curl -k -F "file=@screenshot.png" https://localhost:5003/post
+
+# Quick read latest clip or #4 from list
+curl -k https://localhost:5003/last
+curl -k https://localhost:5003/id/4
+curl -k https://localhost:5003/last?json=1
+```
 
 ---
 

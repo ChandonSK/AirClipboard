@@ -453,6 +453,93 @@ func TestEnsureSelfSignedCert(t *testing.T) {
 	}
 }
 
+func TestQuickPostLastAndByOrderOrID(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// /last returns 404 when empty.
+	emptyResp, err := http.Get(ts.URL + "/last")
+	if err != nil {
+		t.Fatalf("GET /last empty: %v", err)
+	}
+	emptyResp.Body.Close()
+	if emptyResp.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 on empty /last, got %d", emptyResp.StatusCode)
+	}
+
+	// Post raw plain text via POST /post.
+	p1, err := http.Post(ts.URL+"/post", "text/plain", strings.NewReader("first raw clip"))
+	if err != nil {
+		t.Fatalf("POST /post 1: %v", err)
+	}
+	var item1 ClipItem
+	_ = json.NewDecoder(p1.Body).Decode(&item1)
+	p1.Body.Close()
+	if p1.StatusCode != http.StatusCreated || item1.Text != "first raw clip" {
+		t.Fatalf("unexpected item1: status=%d item=%+v", p1.StatusCode, item1)
+	}
+
+	time.Sleep(5 * time.Millisecond)
+
+	// Post a second clip via POST /post (form-urlencoded style, like curl -d).
+	p2, err := http.Post(ts.URL+"/post", "application/x-www-form-urlencoded", strings.NewReader("second raw clip"))
+	if err != nil {
+		t.Fatalf("POST /post 2: %v", err)
+	}
+	var item2 ClipItem
+	_ = json.NewDecoder(p2.Body).Decode(&item2)
+	p2.Body.Close()
+	if p2.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 on second post, got %d", p2.StatusCode)
+	}
+
+	// GET /last returns raw text of newest clip.
+	lastResp, err := http.Get(ts.URL + "/last")
+	if err != nil {
+		t.Fatalf("GET /last: %v", err)
+	}
+	lastBody, _ := io.ReadAll(lastResp.Body)
+	lastResp.Body.Close()
+	if lastResp.StatusCode != http.StatusOK || string(lastBody) != "second raw clip" {
+		t.Fatalf("expected newest raw text, got status=%d body=%q", lastResp.StatusCode, string(lastBody))
+	}
+
+	// GET /last?json=1 returns JSON metadata.
+	lastJSONResp, err := http.Get(ts.URL + "/last?json=1")
+	if err != nil {
+		t.Fatalf("GET /last?json=1: %v", err)
+	}
+	var lastItem ClipItem
+	_ = json.NewDecoder(lastJSONResp.Body).Decode(&lastItem)
+	lastJSONResp.Body.Close()
+	if lastItem.ID != item2.ID {
+		t.Fatalf("expected item2 in /last?json=1, got %+v", lastItem)
+	}
+
+	// GET /id/2 returns the 2nd newest item (item1) by order.
+	ordResp, err := http.Get(ts.URL + "/id/2")
+	if err != nil {
+		t.Fatalf("GET /id/2: %v", err)
+	}
+	ordBody, _ := io.ReadAll(ordResp.Body)
+	ordResp.Body.Close()
+	if ordResp.StatusCode != http.StatusOK || string(ordBody) != "first raw clip" {
+		t.Fatalf("expected 2nd newest item 'first raw clip', got status=%d body=%q", ordResp.StatusCode, string(ordBody))
+	}
+
+	// GET /id/<exact-id> also resolves by exact ID.
+	idResp, err := http.Get(ts.URL + "/id/" + item1.ID)
+	if err != nil {
+		t.Fatalf("GET /id/<id>: %v", err)
+	}
+	idBody, _ := io.ReadAll(idResp.Body)
+	idResp.Body.Close()
+	if idResp.StatusCode != http.StatusOK || string(idBody) != "first raw clip" {
+		t.Fatalf("expected exact ID item 'first raw clip', got status=%d body=%q", idResp.StatusCode, string(idBody))
+	}
+}
+
 func TestLANOnlyMiddleware(t *testing.T) {
 	srv, _ := newTestServer(t)
 	handler := srv.Handler()

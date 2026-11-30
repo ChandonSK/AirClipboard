@@ -760,6 +760,17 @@
       color: var(--amber);
     }
 
+    .order-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+    }
+
     .file-share-box {
       padding: 14px;
       background: var(--surface-2);
@@ -1693,7 +1704,8 @@
         return;
       }
 
-      for (const item of items) {
+      const isFiltered = Boolean(currentQuery || currentKind || currentFrom || currentTo);
+      for (const [idx, item] of items.entries()) {
         const card = document.createElement("article");
         card.className = "item-card";
 
@@ -1702,6 +1714,14 @@
 
         const meta = document.createElement("div");
         meta.className = "item-meta";
+
+        if (!isFiltered) {
+          const orderPill = document.createElement("span");
+          orderPill.className = "order-pill";
+          orderPill.textContent = "#" + (idx + 1);
+          orderPill.title = "API endpoint: /id/" + (idx + 1);
+          meta.appendChild(orderPill);
+        }
 
         const typeTag = document.createElement("span");
         const isTxtItem = item.kind === "text" && Boolean(item.fileName);
