@@ -1,0 +1,9 @@
+# Compiled binaries
+airclipboard
+airclipboard.exe
+
+# Auto-generated SQLite database and uploaded images
+data/
+*.db
+*.db-wal
+*.db-shm

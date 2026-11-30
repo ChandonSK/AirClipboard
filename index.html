@@ -1,0 +1,1249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirClipboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-2: #273449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --accent: #10b981;
+      --accent-hover: #059669;
+      --danger: #ef4444;
+      --danger-hover: #dc2626;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      margin: 0;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #f59e0b;
+    }
+
+    .status-dot.connected {
+      background: var(--accent);
+    }
+
+    .lan-urls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .lan-chip {
+      font-size: 0.78rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--surface);
+      color: #93c5fd;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 9px;
+      cursor: pointer;
+    }
+
+    .lan-chip:hover {
+      border-color: var(--primary);
+    }
+
+    .composer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-bottom: 20px;
+      transition: border-color 0.15s ease;
+    }
+
+    .composer.dragover {
+      border-color: var(--primary);
+      background: var(--surface-2);
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 92px;
+      resize: vertical;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px;
+      font-size: 0.96rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: var(--primary);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+    }
+
+    button, .btn-link {
+      appearance: none;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+      font-family: inherit;
+    }
+
+    button:active, .btn-link:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-paste {
+      background: var(--accent);
+      color: #042f2e;
+    }
+
+    .btn-paste:hover {
+      background: var(--accent-hover);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--muted);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .btn-danger:hover {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 0.82rem;
+    }
+
+    .hint {
+      margin-left: auto;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .quick-paste-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 9px;
+      border: 2px dashed var(--accent);
+      background: rgba(16, 185, 129, 0.08);
+      display: none;
+    }
+
+    .quick-paste-box.open {
+      display: block;
+    }
+
+    .quick-paste-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+      color: #6ee7b7;
+      font-weight: 600;
+    }
+
+    .quick-paste-pad {
+      min-height: 54px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      outline: none;
+      font-size: 0.92rem;
+    }
+
+    .quick-paste-pad:empty::before {
+      content: attr(data-placeholder);
+      color: var(--muted);
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .search-input {
+      flex: 1 1 220px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .search-input:focus {
+      border-color: var(--primary);
+    }
+
+    .filter-pills {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+    }
+
+    .filter-pill {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      border-radius: 6px;
+      padding: 5px 11px;
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    .filter-pill.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .load-more-wrap {
+      display: flex;
+      justify-content: center;
+      margin-top: 14px;
+    }
+
+    .list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .items {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+
+    .item-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .badge-text {
+      background: rgba(59, 130, 246, 0.18);
+      color: #93c5fd;
+    }
+
+    .badge-image {
+      background: rgba(16, 185, 129, 0.18);
+      color: #6ee7b7;
+    }
+
+    .item-text {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 12px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88rem;
+      max-height: 320px;
+      overflow: auto;
+    }
+
+    .item-text a {
+      color: #60a5fa;
+      text-decoration: underline;
+    }
+
+    .item-image-wrap {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .item-image {
+      max-width: 100%;
+      max-height: 360px;
+      border-radius: 6px;
+      object-fit: contain;
+      cursor: zoom-in;
+    }
+
+    .item-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 40px 16px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: #020617;
+      color: #f8fafc;
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 1000;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    dialog.lightbox {
+      background: rgba(2, 6, 23, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      max-width: 95vw;
+      max-height: 92vh;
+      color: var(--text);
+    }
+
+    dialog.lightbox::backdrop,
+    dialog.confirm-dialog::backdrop {
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+    }
+
+    dialog.confirm-dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      width: min(380px, 92vw);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    dialog.confirm-dialog h2 {
+      margin: 0 0 8px;
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    dialog.confirm-dialog p {
+      margin: 0 0 18px;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .btn-danger-solid {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+    }
+
+    .btn-danger-solid:hover {
+      background: var(--danger-hover);
+    }
+
+    dialog.lightbox img {
+      display: block;
+      max-width: 90vw;
+      max-height: 82vh;
+      object-fit: contain;
+      border-radius: 8px;
+    }
+
+    .lightbox-bar {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .hint {
+        display: none;
+      }
+      .actions button {
+        flex: 1 1 auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-row">
+        <h1>AirClipboard</h1>
+        <span class="status-pill">
+          <span id="statusDot" class="status-dot"></span>
+          <span id="statusText">Connecting</span>
+        </span>
+      </div>
+      <div id="lanUrls" class="lan-urls"></div>
+    </header>
+
+    <section id="composer" class="composer">
+      <textarea
+        id="textInput"
+        placeholder="Type text here, drop an image, or press Ctrl+V anywhere on the page to share..."
+      ></textarea>
+
+      <div class="actions">
+        <button id="submitBtn" type="button" class="btn-primary">Submit</button>
+        <button id="directPasteBtn" type="button" class="btn-paste">Direct Paste</button>
+        <button id="imagePickBtn" type="button" class="btn-secondary">+ Image</button>
+        <input id="imageFileInput" type="file" accept="image/*" hidden />
+        <span class="hint">Ctrl+Enter to submit &bull; Ctrl+V anywhere to instant paste</span>
+      </div>
+
+      <div id="quickPasteBox" class="quick-paste-box">
+        <div class="quick-paste-header">
+          <span>Tap &amp; Paste or press Ctrl+V below (instant auto-send)</span>
+          <button id="closeQuickPasteBtn" type="button" class="btn-secondary btn-sm">Close</button>
+        </div>
+        <div
+          id="quickPastePad"
+          class="quick-paste-pad"
+          contenteditable="true"
+          data-placeholder="Long-press -> Paste (Mobile) or Ctrl+V (PC) here for text or image..."
+        ></div>
+      </div>
+    </section>
+
+    <div class="filter-bar">
+      <input
+        id="searchInput"
+        type="search"
+        class="search-input"
+        placeholder="Search text, filename, or device..."
+        aria-label="Search shared items"
+      />
+      <div class="filter-pills" role="group" aria-label="Filter by type">
+        <button type="button" class="filter-pill active" data-kind="">All</button>
+        <button type="button" class="filter-pill" data-kind="text">Text</button>
+        <button type="button" class="filter-pill" data-kind="image">Images</button>
+      </div>
+    </div>
+
+    <div class="list-header">
+      <span id="itemCount">0 items</span>
+      <button id="clearAllBtn" type="button" class="btn-danger btn-sm" hidden>Clear All</button>
+    </div>
+
+    <main id="itemsList" class="items"></main>
+    <div id="loadMoreWrap" class="load-more-wrap" hidden>
+      <button id="loadMoreBtn" type="button" class="btn-secondary">Load More</button>
+    </div>
+  </div>
+
+  <dialog id="lightbox" class="lightbox">
+    <img id="lightboxImg" alt="Full preview" />
+    <div class="lightbox-bar">
+      <button id="closeLightboxBtn" type="button" class="btn-secondary btn-sm">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+    <h2 id="confirmTitle">Confirm Action</h2>
+    <p id="confirmMessage">Are you sure?</p>
+    <div class="confirm-actions">
+      <button id="confirmCancelBtn" type="button" class="btn-secondary btn-sm">Cancel</button>
+      <button id="confirmOkBtn" type="button" class="btn-danger-solid btn-sm">Delete</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const textInput = document.getElementById("textInput");
+    const submitBtn = document.getElementById("submitBtn");
+    const directPasteBtn = document.getElementById("directPasteBtn");
+    const imagePickBtn = document.getElementById("imagePickBtn");
+    const imageFileInput = document.getElementById("imageFileInput");
+    const composer = document.getElementById("composer");
+    const quickPasteBox = document.getElementById("quickPasteBox");
+    const quickPastePad = document.getElementById("quickPastePad");
+    const closeQuickPasteBtn = document.getElementById("closeQuickPasteBtn");
+    const itemsList = document.getElementById("itemsList");
+    const itemCount = document.getElementById("itemCount");
+    const clearAllBtn = document.getElementById("clearAllBtn");
+    const lanUrls = document.getElementById("lanUrls");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+    const toastEl = document.getElementById("toast");
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    const closeLightboxBtn = document.getElementById("closeLightboxBtn");
+    const confirmDialog = document.getElementById("confirmDialog");
+    const confirmTitle = document.getElementById("confirmTitle");
+    const confirmMessage = document.getElementById("confirmMessage");
+    const confirmCancelBtn = document.getElementById("confirmCancelBtn");
+    const confirmOkBtn = document.getElementById("confirmOkBtn");
+    const searchInput = document.getElementById("searchInput");
+    const filterPills = document.querySelectorAll(".filter-pill");
+    const loadMoreWrap = document.getElementById("loadMoreWrap");
+    const loadMoreBtn = document.getElementById("loadMoreBtn");
+
+    const PAGE_SIZE = 50;
+    let currentItems = [];
+    let currentTotal = 0;
+    let currentKind = "";
+    let currentQuery = "";
+    let searchTimer = null;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes) return "";
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function formatTime(iso) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return "";
+      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    async function postText(text) {
+      const clean = (text || "").trim();
+      if (!clean) {
+        showToast("Text is empty");
+        return false;
+      }
+      const res = await fetch("/api/items", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to submit text");
+        return false;
+      }
+      await loadItems();
+      return true;
+    }
+
+    async function postImage(blob, filename) {
+      const form = new FormData();
+      const ext = (blob.type && blob.type.split("/")[1]) || "png";
+      form.append("image", blob, filename || ("pasted-image." + ext));
+      const res = await fetch("/api/items", {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to upload image");
+        return false;
+      }
+      await loadItems();
+      return true;
+    }
+
+    async function deleteItem(id) {
+      const res = await fetch("/api/items/" + encodeURIComponent(id), { method: "DELETE" });
+      if (!res.ok) {
+        showToast("Failed to delete item");
+        return;
+      }
+      await loadItems();
+      showToast("Deleted");
+    }
+
+    async function copyText(text, btn) {
+      let ok = false;
+      if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        } catch (_) {}
+      }
+      if (!ok) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.top = "-9999px";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        try {
+          ok = document.execCommand("copy");
+        } catch (_) {
+          ok = false;
+        }
+        document.body.removeChild(ta);
+      }
+      if (ok) {
+        flashButton(btn, "Copied!");
+        showToast("Text copied to clipboard");
+      } else {
+        showToast("Copy blocked by browser");
+      }
+    }
+
+    function imageToPngBlob(imgUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          canvas.toBlob((blob) => {
+            if (blob) resolve({ blob, dataUrl: canvas.toDataURL("image/png") });
+            else reject(new Error("canvas conversion failed"));
+          }, "image/png");
+        };
+        img.onerror = () => reject(new Error("image load failed"));
+        img.src = imgUrl;
+      });
+    }
+
+    async function copyImage(imgUrl, btn) {
+      try {
+        const { blob, dataUrl } = await imageToPngBlob(imgUrl);
+
+        if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== "undefined" && window.isSecureContext) {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          flashButton(btn, "Copied!");
+          showToast("Image copied to clipboard");
+          return;
+        }
+
+        // HTTP LAN fallback: select an offscreen rendered image element and trigger copy.
+        const holder = document.createElement("div");
+        holder.contentEditable = "true";
+        holder.style.position = "fixed";
+        holder.style.left = "-9999px";
+        holder.style.top = "-9999px";
+        const img = document.createElement("img");
+        img.src = dataUrl;
+        holder.appendChild(img);
+        document.body.appendChild(holder);
+
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(holder);
+        selection.removeAllRanges();
+        selection.addRange(range);
+
+        let copied = false;
+        try {
+          copied = document.execCommand("copy");
+        } catch (_) {
+          copied = false;
+        }
+        selection.removeAllRanges();
+        document.body.removeChild(holder);
+
+        if (copied) {
+          flashButton(btn, "Copied!");
+          showToast("Image copied");
+        } else {
+          showToast("HTTP browser blocked image copy — long-press/right-click image or use Download");
+        }
+      } catch (_) {
+        showToast("Could not copy image — use Download or right-click -> Copy Image");
+      }
+    }
+
+    function flashButton(btn, label) {
+      if (!btn) return;
+      const orig = btn.dataset.origLabel || btn.textContent;
+      btn.dataset.origLabel = orig;
+      btn.textContent = label;
+      setTimeout(() => {
+        btn.textContent = orig;
+      }, 1400);
+    }
+
+    function renderSafeText(container, text) {
+      const urlRegex = /(https?:\/\/[^\s]+)/g;
+      let lastIdx = 0;
+      for (const match of text.matchAll(urlRegex)) {
+        const idx = match.index || 0;
+        if (idx > lastIdx) {
+          container.appendChild(document.createTextNode(text.slice(lastIdx, idx)));
+        }
+        const a = document.createElement("a");
+        a.href = match[0];
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = match[0];
+        container.appendChild(a);
+        lastIdx = idx + match[0].length;
+      }
+      if (lastIdx < text.length) {
+        container.appendChild(document.createTextNode(text.slice(lastIdx)));
+      }
+    }
+
+    function renderItems(items, total, hasMore) {
+      itemsList.textContent = "";
+      if (total === 0) {
+        itemCount.textContent = "0 items";
+      } else if (items.length < total) {
+        itemCount.textContent = "Showing " + items.length + " of " + total + " items";
+      } else {
+        itemCount.textContent = total + (total === 1 ? " item" : " items");
+      }
+      clearAllBtn.hidden = total === 0 && !currentQuery && !currentKind;
+      loadMoreWrap.hidden = !hasMore;
+
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = currentQuery || currentKind
+          ? "No matching items found."
+          : "Nothing shared yet. Type text, click Direct Paste, or drop an image.";
+        itemsList.appendChild(empty);
+        return;
+      }
+
+      for (const item of items) {
+        const card = document.createElement("article");
+        card.className = "item-card";
+
+        const meta = document.createElement("div");
+        meta.className = "item-meta";
+
+        const badge = document.createElement("span");
+        badge.className = "badge " + (item.kind === "image" ? "badge-image" : "badge-text");
+        badge.textContent = item.kind === "image" ? "Image" : "Text";
+        meta.appendChild(badge);
+
+        if (item.device) {
+          const dev = document.createElement("span");
+          dev.textContent = item.device;
+          meta.appendChild(dev);
+        }
+
+        const timeEl = document.createElement("span");
+        timeEl.textContent = formatTime(item.createdAt);
+        meta.appendChild(timeEl);
+
+        if (item.kind === "image" && item.size) {
+          const sizeEl = document.createElement("span");
+          sizeEl.textContent = formatBytes(item.size);
+          meta.appendChild(sizeEl);
+        }
+
+        card.appendChild(meta);
+
+        if (item.kind === "image") {
+          const wrap = document.createElement("div");
+          wrap.className = "item-image-wrap";
+          const img = document.createElement("img");
+          img.className = "item-image";
+          img.src = item.imageUrl;
+          img.alt = "Shared clipboard image";
+          img.loading = "lazy";
+          img.addEventListener("click", () => {
+            lightboxImg.src = item.imageUrl;
+            lightbox.showModal();
+          });
+          wrap.appendChild(img);
+          card.appendChild(wrap);
+        } else {
+          const pre = document.createElement("pre");
+          pre.className = "item-text";
+          renderSafeText(pre, item.text || "");
+          card.appendChild(pre);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "btn-secondary btn-sm";
+        copyBtn.textContent = item.kind === "image" ? "Copy Image" : "Copy";
+        copyBtn.addEventListener("click", () => {
+          if (item.kind === "image") copyImage(item.imageUrl, copyBtn);
+          else copyText(item.text || "", copyBtn);
+        });
+        actions.appendChild(copyBtn);
+
+        if (item.kind === "image") {
+          const dl = document.createElement("a");
+          dl.className = "btn-link btn-secondary btn-sm";
+          dl.href = item.imageUrl;
+          dl.download = item.fileName || "image.png";
+          dl.textContent = "Download";
+          actions.appendChild(dl);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-danger btn-sm";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => deleteItem(item.id));
+        actions.appendChild(delBtn);
+
+        card.appendChild(actions);
+        itemsList.appendChild(card);
+      }
+    }
+
+    async function loadItems(append = false) {
+      const offset = append ? currentItems.length : 0;
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(offset),
+      });
+      if (currentQuery) params.set("q", currentQuery);
+      if (currentKind) params.set("kind", currentKind);
+
+      const res = await fetch("/api/items?" + params.toString(), { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const pageItems = data.items || [];
+      currentItems = append ? currentItems.concat(pageItems) : pageItems;
+      currentTotal = data.total || 0;
+      renderItems(currentItems, currentTotal, Boolean(data.hasMore));
+    }
+
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        currentQuery = searchInput.value.trim();
+        loadItems(false);
+      }, 200);
+    });
+
+    for (const pill of filterPills) {
+      pill.addEventListener("click", () => {
+        for (const p of filterPills) p.classList.remove("active");
+        pill.classList.add("active");
+        currentKind = pill.dataset.kind || "";
+        loadItems(false);
+      });
+    }
+
+    loadMoreBtn.addEventListener("click", () => loadItems(true));
+
+    async function loadInfo() {
+      const res = await fetch("/api/info");
+      if (!res.ok) return;
+      const info = await res.json();
+      lanUrls.textContent = "";
+      for (const u of info.urls || []) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "lan-chip";
+        btn.textContent = u;
+        btn.title = "Copy LAN URL";
+        btn.addEventListener("click", () => copyText(u, btn));
+        lanUrls.appendChild(btn);
+      }
+    }
+
+    async function handleClipboardDataTransfer(dt) {
+      if (!dt) return false;
+      if (dt.items) {
+        for (const item of dt.items) {
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            const file = item.getAsFile();
+            if (file) {
+              const ok = await postImage(file, file.name || "pasted-image.png");
+              if (ok) showToast("Image pasted & shared!");
+              return true;
+            }
+          }
+        }
+      }
+      if (dt.files && dt.files.length > 0) {
+        for (const file of dt.files) {
+          if (file.type.startsWith("image/")) {
+            const ok = await postImage(file, file.name);
+            if (ok) showToast("Image pasted & shared!");
+            return true;
+          }
+        }
+      }
+      const text = dt.getData ? dt.getData("text/plain") : "";
+      if (text && text.trim()) {
+        const ok = await postText(text);
+        if (ok) showToast("Text pasted & shared!");
+        return true;
+      }
+      return false;
+    }
+
+    function openQuickPasteFallback() {
+      quickPasteBox.classList.add("open");
+      quickPastePad.textContent = "";
+      quickPastePad.focus();
+    }
+
+    function closeQuickPasteFallback() {
+      quickPasteBox.classList.remove("open");
+      quickPastePad.textContent = "";
+    }
+
+    async function handleDirectPaste() {
+      // Modern Clipboard API works on localhost and HTTPS origins.
+      if (navigator.clipboard && window.isSecureContext) {
+        if (typeof navigator.clipboard.read === "function") {
+          try {
+            const clipItems = await navigator.clipboard.read();
+            for (const clipItem of clipItems) {
+              const imgType = clipItem.types.find((t) => t.startsWith("image/"));
+              if (imgType) {
+                const blob = await clipItem.getType(imgType);
+                const ok = await postImage(blob, "clipboard." + (imgType.split("/")[1] || "png"));
+                if (ok) showToast("Clipboard image shared!");
+                return;
+              }
+            }
+            for (const clipItem of clipItems) {
+              if (clipItem.types.includes("text/plain")) {
+                const blob = await clipItem.getType("text/plain");
+                const txt = await blob.text();
+                if (txt.trim()) {
+                  const ok = await postText(txt);
+                  if (ok) showToast("Clipboard text shared!");
+                  return;
+                }
+              }
+            }
+            showToast("Clipboard is empty");
+            return;
+          } catch (_) {
+            // Fall through to readText or quick-paste fallback.
+          }
+        }
+
+        if (typeof navigator.clipboard.readText === "function") {
+          try {
+            const txt = await navigator.clipboard.readText();
+            if (txt && txt.trim()) {
+              const ok = await postText(txt);
+              if (ok) showToast("Clipboard text shared!");
+              return;
+            }
+          } catch (_) {}
+        }
+      }
+
+      // HTTP LAN fallback: browsers hide navigator.clipboard on non-HTTPS origins.
+      // Open an auto-focused paste catcher so a single Ctrl+V or mobile Paste sends immediately.
+      openQuickPasteFallback();
+      showToast("Browser HTTP security: press Ctrl+V or tap Paste inside the green box");
+    }
+
+    submitBtn.addEventListener("click", async () => {
+      if (await postText(textInput.value)) {
+        textInput.value = "";
+        showToast("Shared!");
+      }
+    });
+
+    textInput.addEventListener("keydown", async (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (await postText(textInput.value)) {
+          textInput.value = "";
+          showToast("Shared!");
+        }
+      }
+    });
+
+    // If an image is pasted while focused in the textarea, upload it directly.
+    textInput.addEventListener("paste", async (e) => {
+      const dt = e.clipboardData;
+      if (!dt || !dt.items) return;
+      for (const item of dt.items) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          e.preventDefault();
+          const file = item.getAsFile();
+          if (file && (await postImage(file, file.name || "pasted.png"))) {
+            showToast("Image pasted & shared!");
+          }
+          return;
+        }
+      }
+    });
+
+    directPasteBtn.addEventListener("click", handleDirectPaste);
+    closeQuickPasteBtn.addEventListener("click", closeQuickPasteFallback);
+
+    quickPastePad.addEventListener("paste", async (e) => {
+      e.preventDefault();
+      const handled = await handleClipboardDataTransfer(e.clipboardData);
+      closeQuickPasteFallback();
+      if (!handled) showToast("Clipboard had no text or image");
+    });
+
+    // Global paste anywhere outside text inputs instantly shares text or image.
+    window.addEventListener("paste", async (e) => {
+      const active = document.activeElement;
+      if (active === textInput || active === quickPastePad) return;
+      const handled = await handleClipboardDataTransfer(e.clipboardData);
+      if (handled) e.preventDefault();
+    });
+
+    imagePickBtn.addEventListener("click", () => imageFileInput.click());
+    imageFileInput.addEventListener("change", async () => {
+      const file = imageFileInput.files && imageFileInput.files[0];
+      if (!file) return;
+      if (await postImage(file, file.name)) {
+        showToast("Image uploaded!");
+      }
+      imageFileInput.value = "";
+    });
+
+    composer.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      composer.classList.add("dragover");
+    });
+    composer.addEventListener("dragleave", () => composer.classList.remove("dragover"));
+    composer.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      composer.classList.remove("dragover");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && file.type.startsWith("image/")) {
+        if (await postImage(file, file.name)) showToast("Image uploaded!");
+      } else {
+        showToast("Please drop an image file");
+      }
+    });
+
+    function openConfirmDialog({ title, message, confirmLabel = "Confirm" }) {
+      return new Promise((resolve) => {
+        confirmTitle.textContent = title;
+        confirmMessage.textContent = message;
+        confirmOkBtn.textContent = confirmLabel;
+
+        const cleanup = (result) => {
+          confirmOkBtn.removeEventListener("click", onConfirm);
+          confirmCancelBtn.removeEventListener("click", onCancel);
+          confirmDialog.removeEventListener("cancel", onCancel);
+          confirmDialog.removeEventListener("click", onBackdrop);
+          if (confirmDialog.open) confirmDialog.close();
+          resolve(result);
+        };
+
+        const onConfirm = () => cleanup(true);
+        const onCancel = (e) => {
+          if (e) e.preventDefault();
+          cleanup(false);
+        };
+        const onBackdrop = (e) => {
+          if (e.target === confirmDialog) cleanup(false);
+        };
+
+        confirmOkBtn.addEventListener("click", onConfirm);
+        confirmCancelBtn.addEventListener("click", onCancel);
+        confirmDialog.addEventListener("cancel", onCancel);
+        confirmDialog.addEventListener("click", onBackdrop);
+        confirmDialog.showModal();
+        confirmCancelBtn.focus();
+      });
+    }
+
+    clearAllBtn.addEventListener("click", async () => {
+      const ok = await openConfirmDialog({
+        title: "Clear All Items",
+        message: "Delete all shared text and images? This cannot be undone.",
+        confirmLabel: "Delete All",
+      });
+      if (!ok) return;
+      const res = await fetch("/api/items", { method: "DELETE" });
+      if (res.ok) {
+        await loadItems();
+        showToast("All items cleared");
+      }
+    });
+
+    closeLightboxBtn.addEventListener("click", () => lightbox.close());
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox) lightbox.close();
+    });
+
+    function connectSSE() {
+      const es = new EventSource("/api/events");
+      es.addEventListener("connected", () => {
+        statusDot.classList.add("connected");
+        statusText.textContent = "Live";
+      });
+      es.addEventListener("update", () => {
+        loadItems();
+      });
+      es.onerror = () => {
+        statusDot.classList.remove("connected");
+        statusText.textContent = "Reconnecting";
+      };
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") loadItems();
+    });
+
+    loadInfo();
+    loadItems();
+    connectSSE();
+  </script>
+</body>
+</html>

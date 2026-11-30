@@ -1,0 +1,763 @@
+package main
+
+import (
+	"crypto/rand"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed index.html
+var indexHTML []byte
+
+const (
+	maxUploadBytes = 25 << 20 // 25 MB max upload size
+	defaultLimit   = 50
+	maxLimit       = 200
+)
+
+// ClipItem represents a shared text snippet or image on the LAN clipboard.
+type ClipItem struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // "text" or "image"
+	Text      string    `json:"text,omitempty"`
+	ImageURL  string    `json:"imageUrl,omitempty"`
+	FileName  string    `json:"fileName,omitempty"`
+	MimeType  string    `json:"mimeType,omitempty"`
+	Size      int64     `json:"size,omitempty"`
+	Device    string    `json:"device,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// ListResult holds a paginated page of clips and total match metadata.
+type ListResult struct {
+	Items   []ClipItem `json:"items"`
+	Total   int        `json:"total"`
+	HasMore bool       `json:"hasMore"`
+}
+
+// Store manages SQLite-persisted clipboard items and SSE subscribers.
+type Store struct {
+	db          *sql.DB
+	dataDir     string
+	uploadsDir  string
+	subMu       sync.Mutex
+	subscribers map[chan struct{}]struct{}
+}
+
+func NewStore(dataDir string) (*Store, error) {
+	uploadsDir := filepath.Join(dataDir, "uploads")
+	if err := os.MkdirAll(uploadsDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create uploads dir: %w", err)
+	}
+
+	dbPath := filepath.Join(dataDir, "airclipboard.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite db: %w", err)
+	}
+	// Single open connection avoids SQLITE_BUSY under concurrent writes while WAL speeds reads.
+	db.SetMaxOpenConns(1)
+
+	s := &Store{
+		db:          db,
+		dataDir:     dataDir,
+		uploadsDir:  uploadsDir,
+		subscribers: make(map[chan struct{}]struct{}),
+	}
+	if err := s.initSchema(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := s.migrateLegacyJSON(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+func (s *Store) initSchema() error {
+	pragmas := []string{
+		`PRAGMA journal_mode=WAL;`,
+		`PRAGMA synchronous=NORMAL;`,
+		`PRAGMA busy_timeout=5000;`,
+	}
+	for _, p := range pragmas {
+		if _, err := s.db.Exec(p); err != nil {
+			return fmt.Errorf("exec pragma %q: %w", p, err)
+		}
+	}
+
+	schema := `
+	CREATE TABLE IF NOT EXISTS clips (
+		id         TEXT PRIMARY KEY,
+		kind       TEXT NOT NULL,
+		text       TEXT NOT NULL DEFAULT '',
+		image_url  TEXT NOT NULL DEFAULT '',
+		file_name  TEXT NOT NULL DEFAULT '',
+		mime_type  TEXT NOT NULL DEFAULT '',
+		size       INTEGER NOT NULL DEFAULT 0,
+		device     TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips (created_at DESC);
+	CREATE INDEX IF NOT EXISTS idx_clips_kind_created ON clips (kind, created_at DESC);
+	`
+	if _, err := s.db.Exec(schema); err != nil {
+		return fmt.Errorf("init schema: %w", err)
+	}
+	return nil
+}
+
+// migrateLegacyJSON imports items from an older items.json file if the DB is empty.
+func (s *Store) migrateLegacyJSON() error {
+	legacyPath := filepath.Join(s.dataDir, "items.json")
+	raw, err := os.ReadFile(legacyPath)
+	if errors.Is(err, os.ErrNotExist) || len(strings.TrimSpace(string(raw))) == 0 {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read legacy items.json: %w", err)
+	}
+
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM clips`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+
+	var legacy []ClipItem
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		return fmt.Errorf("parse legacy items.json: %w", err)
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`
+		INSERT OR IGNORE INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	for _, it := range legacy {
+		if _, err := stmt.Exec(
+			it.ID, it.Kind, it.Text, it.ImageURL, it.FileName, it.MimeType, it.Size, it.Device,
+			it.CreatedAt.UnixNano(),
+		); err != nil {
+			stmt.Close()
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	stmt.Close()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	_ = os.Rename(legacyPath, legacyPath+".migrated")
+	return nil
+}
+
+func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) {
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxLimit {
+		limit = maxLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	var where []string
+	var args []any
+
+	if kind == "text" || kind == "image" {
+		where = append(where, "kind = ?")
+		args = append(args, kind)
+	}
+
+	q := strings.TrimSpace(query)
+	if q != "" {
+		escaped := escapeLike(strings.ToLower(q))
+		pattern := "%" + escaped + "%"
+		where = append(where, "(LOWER(text) LIKE ? ESCAPE '\\' OR LOWER(device) LIKE ? ESCAPE '\\' OR LOWER(file_name) LIKE ? ESCAPE '\\')")
+		args = append(args, pattern, pattern, pattern)
+	}
+
+	whereClause := ""
+	if len(where) > 0 {
+		whereClause = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	var total int
+	countSQL := "SELECT COUNT(*) FROM clips " + whereClause
+	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
+		return ListResult{}, err
+	}
+
+	listSQL := fmt.Sprintf(`
+		SELECT id, kind, text, image_url, file_name, mime_type, size, device, created_at
+		FROM clips
+		%s
+		ORDER BY created_at DESC
+		LIMIT ? OFFSET ?
+	`, whereClause)
+	queryArgs := append(append([]any{}, args...), limit, offset)
+
+	rows, err := s.db.Query(listSQL, queryArgs...)
+	if err != nil {
+		return ListResult{}, err
+	}
+	defer rows.Close()
+
+	items := make([]ClipItem, 0)
+	for rows.Next() {
+		var it ClipItem
+		var createdNano int64
+		if err := rows.Scan(
+			&it.ID, &it.Kind, &it.Text, &it.ImageURL, &it.FileName,
+			&it.MimeType, &it.Size, &it.Device, &createdNano,
+		); err != nil {
+			return ListResult{}, err
+		}
+		it.CreatedAt = time.Unix(0, createdNano)
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return ListResult{}, err
+	}
+
+	return ListResult{
+		Items:   items,
+		Total:   total,
+		HasMore: offset+len(items) < total,
+	}, nil
+}
+
+func (s *Store) Add(item ClipItem) error {
+	_, err := s.db.Exec(`
+		INSERT INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`,
+		item.ID, item.Kind, item.Text, item.ImageURL, item.FileName,
+		item.MimeType, item.Size, item.Device, item.CreatedAt.UnixNano(),
+	)
+	if err != nil {
+		return err
+	}
+	s.notify()
+	return nil
+}
+
+func (s *Store) Delete(id string) (bool, error) {
+	var kind, fileName string
+	err := s.db.QueryRow(`SELECT kind, file_name FROM clips WHERE id = ?`, id).Scan(&kind, &fileName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	res, err := s.db.Exec(`DELETE FROM clips WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return false, nil
+	}
+
+	if kind == "image" && fileName != "" {
+		_ = os.Remove(filepath.Join(s.uploadsDir, filepath.Base(fileName)))
+	}
+	s.notify()
+	return true, nil
+}
+
+func (s *Store) ClearAll() error {
+	rows, err := s.db.Query(`SELECT file_name FROM clips WHERE kind = 'image' AND file_name != ''`)
+	if err != nil {
+		return err
+	}
+	var files []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err == nil {
+			files = append(files, name)
+		}
+	}
+	rows.Close()
+
+	if _, err := s.db.Exec(`DELETE FROM clips`); err != nil {
+		return err
+	}
+	for _, f := range files {
+		_ = os.Remove(filepath.Join(s.uploadsDir, filepath.Base(f)))
+	}
+	s.notify()
+	return nil
+}
+
+func (s *Store) subscribe() chan struct{} {
+	ch := make(chan struct{}, 1)
+	s.subMu.Lock()
+	s.subscribers[ch] = struct{}{}
+	s.subMu.Unlock()
+	return ch
+}
+
+func (s *Store) unsubscribe(ch chan struct{}) {
+	s.subMu.Lock()
+	delete(s.subscribers, ch)
+	s.subMu.Unlock()
+	close(ch)
+}
+
+func (s *Store) notify() {
+	s.subMu.Lock()
+	for ch := range s.subscribers {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	s.subMu.Unlock()
+}
+
+type Server struct {
+	store       *Store
+	port        string
+	allowPublic bool
+}
+
+func NewServer(store *Store, port string, allowPublic bool) *Server {
+	return &Server{store: store, port: port, allowPublic: allowPublic}
+}
+
+func (srv *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /", srv.handleIndex)
+	mux.HandleFunc("GET /api/info", srv.handleInfo)
+	mux.HandleFunc("GET /api/items", srv.handleListItems)
+	mux.HandleFunc("POST /api/items", srv.handleCreateItem)
+	mux.HandleFunc("DELETE /api/items/{id}", srv.handleDeleteItem)
+	mux.HandleFunc("DELETE /api/items", srv.handleClearItems)
+	mux.HandleFunc("GET /api/events", srv.handleEvents)
+	mux.HandleFunc("GET /uploads/{file}", srv.handleUploadServe)
+	return srv.withSecurity(mux)
+}
+
+func (srv *Server) withSecurity(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !srv.allowPublic && !isLANRemoteAddr(r.RemoteAddr) {
+			http.Error(w, "forbidden: LAN access only", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isLANRemoteAddr checks the TCP peer address directly (ignoring proxy headers)
+// so public internet clients cannot access the clipboard even if port-forwarded.
+func isLANRemoteAddr(remoteAddr string) bool {
+	host := remoteAddr
+	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		host = h
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(host))
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
+}
+
+func (srv *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(indexHTML)
+}
+
+func (srv *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"port":    srv.port,
+		"lanOnly": !srv.allowPublic,
+		"urls":    getLANURLs(srv.port),
+	})
+}
+
+func (srv *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	kind := r.URL.Query().Get("kind")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+
+	result, err := srv.store.List(q, kind, limit, offset)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load items")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (srv *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	ct := r.Header.Get("Content-Type")
+	device := detectDevice(r.UserAgent())
+
+	if strings.HasPrefix(ct, "multipart/form-data") {
+		if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
+			writeError(w, http.StatusBadRequest, "file too large or invalid form data (max 25MB)")
+			return
+		}
+		if file, header, err := r.FormFile("image"); err == nil {
+			defer file.Close()
+			item, status, errMsg := srv.saveImageFile(file, header.Filename, header.Header.Get("Content-Type"), device)
+			if errMsg != "" {
+				writeError(w, status, errMsg)
+				return
+			}
+			writeJSON(w, http.StatusCreated, item)
+			return
+		}
+		text := strings.TrimSpace(r.FormValue("text"))
+		if text == "" {
+			writeError(w, http.StatusBadRequest, "text or image is required")
+			return
+		}
+		item := ClipItem{
+			ID:        newID(),
+			Kind:      "text",
+			Text:      text,
+			Device:    device,
+			CreatedAt: time.Now(),
+		}
+		if err := srv.store.Add(item); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save text item")
+			return
+		}
+		writeJSON(w, http.StatusCreated, item)
+		return
+	}
+
+	var payload struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+	text := strings.TrimSpace(payload.Text)
+	if text == "" {
+		writeError(w, http.StatusBadRequest, "text cannot be empty")
+		return
+	}
+	item := ClipItem{
+		ID:        newID(),
+		Kind:      "text",
+		Text:      text,
+		Device:    device,
+		CreatedAt: time.Now(),
+	}
+	if err := srv.store.Add(item); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save text item")
+		return
+	}
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (srv *Server) saveImageFile(src io.Reader, origName, headerMime, device string) (ClipItem, int, string) {
+	// Read initial bytes to sniff real content type rather than trusting client headers alone.
+	head := make([]byte, 512)
+	n, err := io.ReadFull(src, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return ClipItem{}, http.StatusBadRequest, "failed to read uploaded image"
+	}
+	head = head[:n]
+	if len(head) == 0 {
+		return ClipItem{}, http.StatusBadRequest, "uploaded image is empty"
+	}
+
+	detectedMime := http.DetectContentType(head)
+	ext, ok := allowedImageExt(detectedMime, headerMime, origName)
+	if !ok {
+		return ClipItem{}, http.StatusBadRequest, "unsupported image format (allowed: PNG, JPG, GIF, WebP, BMP)"
+	}
+
+	id := newID()
+	storedName := id + ext
+	destPath := filepath.Join(srv.store.uploadsDir, storedName)
+
+	dst, err := os.Create(destPath)
+	if err != nil {
+		return ClipItem{}, http.StatusInternalServerError, "failed to store image"
+	}
+
+	writtenHead, err := dst.Write(head)
+	if err != nil {
+		dst.Close()
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusInternalServerError, "failed to write image"
+	}
+	writtenRest, err := io.Copy(dst, src)
+	closeErr := dst.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusInternalServerError, "failed to save image"
+	}
+
+	item := ClipItem{
+		ID:        id,
+		Kind:      "image",
+		ImageURL:  "/uploads/" + storedName,
+		FileName:  storedName,
+		MimeType:  detectedMime,
+		Size:      int64(writtenHead) + writtenRest,
+		Device:    device,
+		CreatedAt: time.Now(),
+	}
+	if err := srv.store.Add(item); err != nil {
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusInternalServerError, "failed to record image item"
+	}
+	return item, http.StatusCreated, ""
+}
+
+func (srv *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "missing item id")
+		return
+	}
+	ok, err := srv.store.Delete(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete item")
+		return
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, "item not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
+}
+
+func (srv *Server) handleClearItems(w http.ResponseWriter, r *http.Request) {
+	if err := srv.store.ClearAll(); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to clear items")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"cleared": true})
+}
+
+func (srv *Server) handleUploadServe(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.PathValue("file"))
+	if name == "" || name == "." || name == ".." {
+		http.NotFound(w, r)
+		return
+	}
+	fullPath := filepath.Join(srv.store.uploadsDir, name)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeFile(w, r, fullPath)
+}
+
+func (srv *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := srv.store.subscribe()
+	defer srv.store.unsubscribe(ch)
+
+	fmt.Fprintf(w, "event: connected\ndata: ok\n\n")
+	flusher.Flush()
+
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			fmt.Fprintf(w, "event: update\ndata: refresh\n\n")
+			flusher.Flush()
+		case <-heartbeat.C:
+			fmt.Fprintf(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func escapeLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
+}
+
+func allowedImageExt(detectedMime, headerMime, origName string) (string, bool) {
+	switch detectedMime {
+	case "image/png":
+		return ".png", true
+	case "image/jpeg":
+		return ".jpg", true
+	case "image/gif":
+		return ".gif", true
+	case "image/webp":
+		return ".webp", true
+	case "image/bmp":
+		return ".bmp", true
+	}
+	if strings.HasPrefix(headerMime, "image/") {
+		switch strings.ToLower(filepath.Ext(origName)) {
+		case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp":
+			return strings.ToLower(filepath.Ext(origName)), true
+		}
+	}
+	return "", false
+}
+
+func detectDevice(ua string) string {
+	l := strings.ToLower(ua)
+	switch {
+	case strings.Contains(l, "iphone"):
+		return "iPhone"
+	case strings.Contains(l, "ipad"):
+		return "iPad"
+	case strings.Contains(l, "android"):
+		return "Android"
+	case strings.Contains(l, "windows"):
+		return "Windows"
+	case strings.Contains(l, "macintosh"), strings.Contains(l, "mac os"):
+		return "macOS"
+	case strings.Contains(l, "ubuntu"), strings.Contains(l, "linux"):
+		return "Linux"
+	default:
+		return "Browser"
+	}
+}
+
+func newID() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%d-%s", time.Now().UnixMilli(), hex.EncodeToString(b[:]))
+}
+
+func getLANURLs(port string) []string {
+	var urls []string
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return urls
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP == nil || ipNet.IP.IsLoopback() {
+				continue
+			}
+			v4 := ipNet.IP.To4()
+			if v4 == nil {
+				continue
+			}
+			urls = append(urls, fmt.Sprintf("http://%s:%s", v4.String(), port))
+		}
+	}
+	return urls
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func main() {
+	port := flag.String("port", "5003", "HTTP port to listen on")
+	dataDir := flag.String("data", "./data", "Directory for storing SQLite DB and uploaded images")
+	allowPublic := flag.Bool("allow-public", false, "Allow non-LAN/public IP addresses (disabled by default)")
+	flag.Parse()
+
+	store, err := NewStore(*dataDir)
+	if err != nil {
+		log.Fatalf("init store: %v", err)
+	}
+	defer store.Close()
+
+	srv := NewServer(store, *port, *allowPublic)
+	httpServer := &http.Server{
+		Addr:              ":" + *port,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		mode := "LAN-only"
+		if *allowPublic {
+			mode = "All IPs allowed"
+		}
+		log.Printf("AirClipboard (%s) running on http://localhost:%s", mode, *port)
+		for _, u := range getLANURLs(*port) {
+			log.Printf("LAN access URL: %s", u)
+		}
+		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server error: %v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+
+	log.Println("Shutting down AirClipboard...")
+	_ = httpServer.Close()
+}

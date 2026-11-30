@@ -1,0 +1,300 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Minimal valid 1x1 PNG bytes.
+var samplePNG = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+	0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+	0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+	0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+	0x42, 0x60, 0x82,
+}
+
+func newTestServer(t *testing.T) (*Server, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore failed: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return NewServer(store, "5003", false), dir
+}
+
+func TestTextCreateListDeleteAndPersist(t *testing.T) {
+	srv, dir := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/api/items", "application/json", strings.NewReader(`{"text":"hello sqlite lan"}`))
+	if err != nil {
+		t.Fatalf("POST /api/items: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", resp.StatusCode)
+	}
+
+	var created ClipItem
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	if created.Kind != "text" || created.Text != "hello sqlite lan" || created.ID == "" {
+		t.Fatalf("unexpected created item: %+v", created)
+	}
+
+	// Verify SQLite DB file exists and survives Store reopen.
+	if _, err := os.Stat(filepath.Join(dir, "airclipboard.db")); err != nil {
+		t.Fatalf("expected airclipboard.db to exist: %v", err)
+	}
+	reloaded, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+	defer reloaded.Close()
+	got, err := reloaded.List("", "", 50, 0)
+	if err != nil || len(got.Items) != 1 || got.Items[0].ID != created.ID {
+		t.Fatalf("expected persisted item, got %+v err=%v", got, err)
+	}
+
+	// Delete the item.
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/items/"+created.ID, nil)
+	delResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE /api/items: %v", err)
+	}
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on delete, got %d", delResp.StatusCode)
+	}
+
+	listResp, err := http.Get(ts.URL + "/api/items")
+	if err != nil {
+		t.Fatalf("GET /api/items: %v", err)
+	}
+	defer listResp.Body.Close()
+	var res ListResult
+	if err := json.NewDecoder(listResp.Body).Decode(&res); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if res.Total != 0 || len(res.Items) != 0 {
+		t.Fatalf("expected 0 items after delete, got %+v", res)
+	}
+}
+
+func TestSearchFilterAndPagination(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	base := time.Now().Add(-10 * time.Minute)
+	for i := 1; i <= 5; i++ {
+		if err := srv.store.Add(ClipItem{
+			ID:        fmt.Sprintf("txt-%d", i),
+			Kind:      "text",
+			Text:      fmt.Sprintf("alpha snippet %d", i),
+			Device:    "Linux",
+			CreatedAt: base.Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatalf("add text: %v", err)
+		}
+	}
+	if err := srv.store.Add(ClipItem{
+		ID:        "img-1",
+		Kind:      "image",
+		ImageURL:  "/uploads/img-1.png",
+		FileName:  "img-1.png",
+		Device:    "Android",
+		CreatedAt: base.Add(10 * time.Second),
+	}); err != nil {
+		t.Fatalf("add image: %v", err)
+	}
+
+	// Filter by kind=image.
+	resp, err := http.Get(ts.URL + "/api/items?kind=image")
+	if err != nil {
+		t.Fatalf("GET kind=image: %v", err)
+	}
+	var imgRes ListResult
+	_ = json.NewDecoder(resp.Body).Decode(&imgRes)
+	resp.Body.Close()
+	if imgRes.Total != 1 || len(imgRes.Items) != 1 || imgRes.Items[0].ID != "img-1" {
+		t.Fatalf("unexpected image filter result: %+v", imgRes)
+	}
+
+	// Search by query + pagination.
+	resp2, err := http.Get(ts.URL + "/api/items?q=alpha&limit=2&offset=0")
+	if err != nil {
+		t.Fatalf("GET q=alpha: %v", err)
+	}
+	var page1 ListResult
+	_ = json.NewDecoder(resp2.Body).Decode(&page1)
+	resp2.Body.Close()
+	if page1.Total != 5 || len(page1.Items) != 2 || !page1.HasMore {
+		t.Fatalf("unexpected page1: %+v", page1)
+	}
+	if page1.Items[0].ID != "txt-5" || page1.Items[1].ID != "txt-4" {
+		t.Fatalf("expected newest first ordering, got %+v", page1.Items)
+	}
+}
+
+func TestLegacyJSONMigration(t *testing.T) {
+	dir := t.TempDir()
+	legacy := []ClipItem{{
+		ID:        "legacy-1",
+		Kind:      "text",
+		Text:      "migrated from json",
+		Device:    "Windows",
+		CreatedAt: time.Now(),
+	}}
+	raw, _ := json.Marshal(legacy)
+	if err := os.WriteFile(filepath.Join(dir, "items.json"), raw, 0o644); err != nil {
+		t.Fatalf("write legacy items.json: %v", err)
+	}
+
+	store, err := NewStore(dir)
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	defer store.Close()
+
+	res, err := store.List("", "", 50, 0)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if res.Total != 1 || res.Items[0].Text != "migrated from json" {
+		t.Fatalf("expected migrated item, got %+v", res)
+	}
+}
+
+func TestImageUploadServeAndDeleteCleansFile(t *testing.T) {
+	srv, dir := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("image", "shot.png")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	if _, err := part.Write(samplePNG); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+	mw.Close()
+
+	resp, err := http.Post(ts.URL+"/api/items", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatalf("POST image: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", resp.StatusCode)
+	}
+
+	var created ClipItem
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode image item: %v", err)
+	}
+
+	imgResp, err := http.Get(ts.URL + created.ImageURL)
+	if err != nil {
+		t.Fatalf("GET image: %v", err)
+	}
+	gotBytes, _ := io.ReadAll(imgResp.Body)
+	imgResp.Body.Close()
+	if imgResp.StatusCode != http.StatusOK || !bytes.Equal(gotBytes, samplePNG) {
+		t.Fatalf("served image mismatch: status=%d len=%d", imgResp.StatusCode, len(gotBytes))
+	}
+
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/items/"+created.ID, nil)
+	delResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE image: %v", err)
+	}
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on delete, got %d", delResp.StatusCode)
+	}
+
+	storedPath := filepath.Join(dir, "uploads", created.FileName)
+	if _, err := os.Stat(storedPath); !os.IsNotExist(err) {
+		t.Fatalf("expected uploaded file to be removed, stat err=%v", err)
+	}
+}
+
+func TestValidationRejectsEmptyTextAndNonImage(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/api/items", "application/json", strings.NewReader(`{"text":"   "}`))
+	if err != nil {
+		t.Fatalf("POST empty text: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty text, got %d", resp.StatusCode)
+	}
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("image", "evil.html")
+	_, _ = part.Write([]byte("<html><script>alert(1)</script></html>"))
+	mw.Close()
+
+	imgResp, err := http.Post(ts.URL+"/api/items", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatalf("POST non-image: %v", err)
+	}
+	imgResp.Body.Close()
+	if imgResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-image upload, got %d", imgResp.StatusCode)
+	}
+}
+
+func TestLANOnlyMiddleware(t *testing.T) {
+	srv, _ := newTestServer(t)
+	handler := srv.Handler()
+
+	cases := []struct {
+		remoteAddr string
+		wantStatus int
+	}{
+		{"127.0.0.1:54321", http.StatusOK},
+		{"[::1]:54321", http.StatusOK},
+		{"192.168.3.50:54321", http.StatusOK},
+		{"10.0.0.12:54321", http.StatusOK},
+		{"172.16.5.10:54321", http.StatusOK},
+		{"8.8.8.8:54321", http.StatusForbidden},
+		{"1.1.1.1:54321", http.StatusForbidden},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/api/info", nil)
+		req.RemoteAddr = tc.remoteAddr
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != tc.wantStatus {
+			t.Errorf("RemoteAddr=%s: expected %d, got %d", tc.remoteAddr, tc.wantStatus, rec.Code)
+		}
+	}
+}
