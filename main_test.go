@@ -304,6 +304,51 @@ func TestValidationRejectsEmptyTextAndNonImage(t *testing.T) {
 	}
 }
 
+func TestTxtFileUploadAndValidation(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Valid UTF-8 .txt upload with BOM.
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, _ := mw.CreateFormFile("txt", "notes.txt")
+	_, _ = part.Write(append([]byte{0xEF, 0xBB, 0xBF}, []byte("line 1\nline 2")...))
+	mw.Close()
+
+	resp, err := http.Post(ts.URL+"/api/items", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatalf("POST .txt: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201 for .txt upload, got %d", resp.StatusCode)
+	}
+	var created ClipItem
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	if created.Kind != "text" || created.FileName != "notes.txt" || created.Text != "line 1\nline 2" {
+		t.Fatalf("unexpected .txt item: %+v", created)
+	}
+
+	// Reject binary file disguised as .txt.
+	var badBody bytes.Buffer
+	badMW := multipart.NewWriter(&badBody)
+	badPart, _ := badMW.CreateFormFile("txt", "binary.txt")
+	_, _ = badPart.Write([]byte{0x00, 0x01, 0x02, 0xff})
+	badMW.Close()
+
+	badResp, err := http.Post(ts.URL+"/api/items", badMW.FormDataContentType(), &badBody)
+	if err != nil {
+		t.Fatalf("POST binary .txt: %v", err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for binary .txt, got %d", badResp.StatusCode)
+	}
+}
+
 func TestLANOnlyMiddleware(t *testing.T) {
 	srv, _ := newTestServer(t)
 	handler := srv.Handler()

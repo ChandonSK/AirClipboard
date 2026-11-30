@@ -383,6 +383,11 @@
       color: var(--violet);
     }
 
+    .icon-badge.sky {
+      background: rgba(2, 132, 199, 0.12);
+      color: var(--accent-2);
+    }
+
     button.ghost-danger {
       background: transparent;
       color: var(--muted);
@@ -734,6 +739,21 @@
       color: var(--violet);
     }
 
+    .type-tag.txt {
+      background: rgba(2, 132, 199, 0.12);
+      color: var(--accent-2);
+    }
+
+    .file-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.73rem;
+      color: var(--text-2);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+    }
+
     .device-tag {
       font-weight: 600;
       color: var(--text-2);
@@ -1028,7 +1048,7 @@
 
         <textarea
           id="textInput"
-          placeholder="Type text, paste a screenshot (Ctrl+V), or drop an image here..."
+          placeholder="Type text, paste a screenshot or .txt file (Ctrl+V), or drop files here..."
         ></textarea>
 
         <div class="composer-footer">
@@ -1045,7 +1065,14 @@
               </span>
               Image
             </button>
+            <button id="txtPickBtn" type="button" class="sm">
+              <span class="icon-badge sky">
+                <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+              </span>
+              .txt
+            </button>
             <input id="imageFileInput" type="file" accept="image/*" hidden />
+            <input id="txtFileInput" type="file" accept=".txt,text/plain" hidden />
           </div>
 
           <button id="submitBtn" type="button" class="primary sm">Send</button>
@@ -1176,6 +1203,8 @@
     const directPasteBtn = document.getElementById("directPasteBtn");
     const imagePickBtn = document.getElementById("imagePickBtn");
     const imageFileInput = document.getElementById("imageFileInput");
+    const txtPickBtn = document.getElementById("txtPickBtn");
+    const txtFileInput = document.getElementById("txtFileInput");
     const composer = document.getElementById("composer");
     const quickPasteBox = document.getElementById("quickPasteBox");
     const quickPastePad = document.getElementById("quickPastePad");
@@ -1326,6 +1355,40 @@
       }
       await loadItems(false);
       return true;
+    }
+
+    function isTxtFile(file) {
+      if (!file) return false;
+      const name = (file.name || "").toLowerCase();
+      return name.endsWith(".txt") || file.type === "text/plain";
+    }
+
+    async function postTxtFile(file) {
+      const form = new FormData();
+      form.append("txt", file, file.name || "clip.txt");
+      const res = await fetch("/api/items", {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || "Failed to upload .txt file");
+        return false;
+      }
+      await loadItems(false);
+      return true;
+    }
+
+    function downloadTextFile(text, fileName) {
+      const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName || "clip.txt";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     async function deleteItem(id) {
@@ -1523,9 +1586,17 @@
         meta.className = "item-meta";
 
         const typeTag = document.createElement("span");
-        typeTag.className = "type-tag " + (item.kind === "image" ? "image" : "text");
-        typeTag.textContent = item.kind === "image" ? "Image" : "Text";
+        const isTxtItem = item.kind === "text" && Boolean(item.fileName);
+        typeTag.className = "type-tag " + (item.kind === "image" ? "image" : (isTxtItem ? "txt" : "text"));
+        typeTag.textContent = item.kind === "image" ? "Image" : (isTxtItem ? "TXT" : "Text");
         meta.appendChild(typeTag);
+
+        if (isTxtItem) {
+          const fname = document.createElement("span");
+          fname.className = "file-pill";
+          fname.textContent = item.fileName;
+          meta.appendChild(fname);
+        }
 
         if (item.device) {
           const dev = document.createElement("span");
@@ -1543,7 +1614,7 @@
         timeEl.textContent = formatDateTime(item.createdAt);
         meta.appendChild(timeEl);
 
-        if (item.kind === "image" && item.size) {
+        if (item.size) {
           const sep2 = document.createElement("span");
           sep2.className = "meta-sep";
           sep2.textContent = "•";
@@ -1566,6 +1637,13 @@
           dl.download = item.fileName || "image.png";
           dl.textContent = "Download";
           actions.appendChild(dl);
+        } else if (isTxtItem) {
+          const dlTxt = document.createElement("button");
+          dlTxt.type = "button";
+          dlTxt.className = "sm";
+          dlTxt.textContent = "Download";
+          dlTxt.addEventListener("click", () => downloadTextFile(item.text || "", item.fileName));
+          actions.appendChild(dlTxt);
         }
 
         const delBtn = document.createElement("button");
@@ -1747,11 +1825,16 @@
       if (!dt) return false;
       if (dt.items) {
         for (const item of dt.items) {
-          if (item.kind === "file" && item.type.startsWith("image/")) {
+          if (item.kind === "file") {
             const file = item.getAsFile();
-            if (file) {
+            if (file && file.type.startsWith("image/")) {
               const ok = await postImage(file, file.name || "pasted-image.png");
               if (ok) showToast("Image shared");
+              return true;
+            }
+            if (isTxtFile(file)) {
+              const ok = await postTxtFile(file);
+              if (ok) showToast(".txt file shared");
               return true;
             }
           }
@@ -1762,6 +1845,11 @@
           if (file.type.startsWith("image/")) {
             const ok = await postImage(file, file.name);
             if (ok) showToast("Image shared");
+            return true;
+          }
+          if (isTxtFile(file)) {
+            const ok = await postTxtFile(file);
+            if (ok) showToast(".txt file shared");
             return true;
           }
         }
@@ -1853,13 +1941,18 @@
       const dt = e.clipboardData;
       if (!dt || !dt.items) return;
       for (const item of dt.items) {
-        if (item.kind === "file" && item.type.startsWith("image/")) {
-          e.preventDefault();
+        if (item.kind === "file") {
           const file = item.getAsFile();
-          if (file && (await postImage(file, file.name || "pasted.png"))) {
-            showToast("Image shared");
+          if (file && file.type.startsWith("image/")) {
+            e.preventDefault();
+            if (await postImage(file, file.name || "pasted.png")) showToast("Image shared");
+            return;
           }
-          return;
+          if (isTxtFile(file)) {
+            e.preventDefault();
+            if (await postTxtFile(file)) showToast(".txt file shared");
+            return;
+          }
         }
       }
     });
@@ -1871,7 +1964,7 @@
       e.preventDefault();
       const handled = await handleClipboardDataTransfer(e.clipboardData);
       closeQuickPasteFallback();
-      if (!handled) showToast("Clipboard had no text or image");
+      if (!handled) showToast("Clipboard had no text, image, or .txt file");
     });
 
     window.addEventListener("paste", async (e) => {
@@ -1891,6 +1984,16 @@
       imageFileInput.value = "";
     });
 
+    txtPickBtn.addEventListener("click", () => txtFileInput.click());
+    txtFileInput.addEventListener("change", async () => {
+      const file = txtFileInput.files && txtFileInput.files[0];
+      if (!file) return;
+      if (await postTxtFile(file)) {
+        showToast(".txt file uploaded");
+      }
+      txtFileInput.value = "";
+    });
+
     composer.addEventListener("dragover", (e) => {
       e.preventDefault();
       composer.classList.add("dragover");
@@ -1902,8 +2005,10 @@
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (file && file.type.startsWith("image/")) {
         if (await postImage(file, file.name)) showToast("Image uploaded");
+      } else if (isTxtFile(file)) {
+        if (await postTxtFile(file)) showToast(".txt file uploaded");
       } else {
-        showToast("Please drop an image file");
+        showToast("Please drop an image or .txt file");
       }
     });
 

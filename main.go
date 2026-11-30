@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"database/sql"
 	_ "embed"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	_ "modernc.org/sqlite"
 )
@@ -30,9 +32,10 @@ import (
 var indexHTML []byte
 
 const (
-	maxUploadBytes = 25 << 20 // 25 MB max upload size
-	defaultLimit   = 50
-	maxLimit       = 200
+	maxUploadBytes   = 25 << 20 // 25 MB max upload size
+	maxTextFileBytes = 10 << 20 // 10 MB max .txt file size
+	defaultLimit     = 50
+	maxLimit         = 200
 )
 
 // ClipItem represents a shared text snippet or image on the LAN clipboard.
@@ -554,6 +557,16 @@ func (srv *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusCreated, item)
 			return
 		}
+		if file, header, err := r.FormFile("txt"); err == nil {
+			defer file.Close()
+			item, status, errMsg := srv.saveTextFile(file, header.Filename, header.Header.Get("Content-Type"), device)
+			if errMsg != "" {
+				writeError(w, status, errMsg)
+				return
+			}
+			writeJSON(w, http.StatusCreated, item)
+			return
+		}
 		text := strings.TrimSpace(r.FormValue("text"))
 		if text == "" {
 			writeError(w, http.StatusBadRequest, "text or image is required")
@@ -653,6 +666,48 @@ func (srv *Server) saveImageFile(src io.Reader, origName, headerMime, device str
 	if err := srv.store.Add(item); err != nil {
 		_ = os.Remove(destPath)
 		return ClipItem{}, http.StatusInternalServerError, "failed to record image item"
+	}
+	return item, http.StatusCreated, ""
+}
+
+func (srv *Server) saveTextFile(src io.Reader, origName, headerMime, device string) (ClipItem, int, string) {
+	baseName := filepath.Base(strings.TrimSpace(origName))
+	if !strings.EqualFold(filepath.Ext(baseName), ".txt") && !strings.HasPrefix(strings.ToLower(headerMime), "text/plain") {
+		return ClipItem{}, http.StatusBadRequest, "only .txt plain-text files are supported"
+	}
+
+	raw, err := io.ReadAll(io.LimitReader(src, maxTextFileBytes+1))
+	if err != nil {
+		return ClipItem{}, http.StatusBadRequest, "failed to read .txt file"
+	}
+	if len(raw) > maxTextFileBytes {
+		return ClipItem{}, http.StatusBadRequest, ".txt file too large (max 10MB)"
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return ClipItem{}, http.StatusBadRequest, ".txt file is empty"
+	}
+	if bytes.IndexByte(raw, 0) >= 0 || !utf8.Valid(raw) {
+		return ClipItem{}, http.StatusBadRequest, "file must be valid UTF-8 plain text"
+	}
+
+	// Strip UTF-8 BOM if present so copied text stays clean.
+	clean := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	if baseName == "" || baseName == "." || baseName == ".." {
+		baseName = "clip.txt"
+	}
+
+	item := ClipItem{
+		ID:        newID(),
+		Kind:      "text",
+		Text:      string(clean),
+		FileName:  baseName,
+		MimeType:  "text/plain; charset=utf-8",
+		Size:      int64(len(clean)),
+		Device:    device,
+		CreatedAt: time.Now(),
+	}
+	if err := srv.store.Add(item); err != nil {
+		return ClipItem{}, http.StatusInternalServerError, "failed to save .txt item"
 	}
 	return item, http.StatusCreated, ""
 }
