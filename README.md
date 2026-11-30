@@ -18,6 +18,7 @@
   <img src="https://img.shields.io/badge/Database-SQLite_(WAL)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" />
   <img src="https://img.shields.io/badge/Security-LAN--Only-10B981?style=flat-square" alt="LAN Only" />
   <img src="https://img.shields.io/badge/Default_Port-5003-3B82F6?style=flat-square" alt="Port 5003" />
+  <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square" alt="MIT License" />
 </p>
 
 ---
@@ -182,3 +183,9 @@ Created and maintained by **Chandon Roy**
 - **GitHub**: [@ChandonSK](https://github.com/ChandonSK)
 - **Email**: [chandon@skpedia.com](mailto:chandon@skpedia.com)
 - **Repository**: [https://github.com/ChandonSK/AirClipboard](https://github.com/ChandonSK/AirClipboard)
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE) — feel free to use, modify, and distribute it.
