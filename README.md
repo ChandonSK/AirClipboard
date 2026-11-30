@@ -25,7 +25,9 @@
 
 ## Features
 
-- **Text, `.txt` File & Image Sharing**: Post text snippets, `.txt` plain-text files (up to 10 MB), or images (PNG, JPG, GIF, WebP, BMP up to 25 MB).
+- **Text, `.txt`, Image & Any-File Sharing**:
+  - Text, `.txt` files (up to 10 MB inline preview), and Images (`PNG`, `JPG`, `GIF`, `WebP`, `BMP`) with instant 1-click **Copy**.
+  - Any other file (`.pdf`, `.zip`, `.docx`, `.apk`, video, etc. up to 200 MB by default, configurable via `-max-mb`) for instant upload & **Download** sharing.
 - **Direct Paste Button (No Input Required)**: Click **Direct Paste** to read text or images straight from your OS clipboard and share immediately.
   - On `localhost` / HTTPS, uses the native Clipboard API (`navigator.clipboard.read()`).
   - On plain `http://<LAN-IP>:5003` (where browsers restrict `navigator.clipboard`), opens an auto-focused **Quick Paste** pad—one `Ctrl+V` or mobile **Paste** tap auto-uploads immediately.
@@ -56,6 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install
 ```
 
 Or from a cloned repository:
+
 ```bash
 git clone https://github.com/ChandonSK/AirClipboard.git
 cd AirClipboard
@@ -63,11 +66,13 @@ bash install.sh
 ```
 
 Custom port or data directory:
+
 ```bash
 AIRCLIPBOARD_PORT=8080 AIRCLIPBOARD_DATA_DIR=~/airclip-data bash install.sh
 ```
 
 **Manage the background service:**
+
 ```bash
 systemctl --user status airclipboard
 systemctl --user restart airclipboard
@@ -75,6 +80,7 @@ journalctl --user -u airclipboard -f
 ```
 
 **Uninstall:**
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/uninstall.sh | bash
 ```
@@ -88,11 +94,13 @@ irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install.ps1 | 
 ```
 
 Custom port or data directory:
+
 ```powershell
 $env:AIRCLIPBOARD_PORT="8080"; $env:AIRCLIPBOARD_DATA_DIR="D:\AirClipboardData"; irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install.ps1 | iex
 ```
 
 **Uninstall (Windows):**
+
 ```powershell
 irm https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/uninstall.ps1 | iex
 ```
@@ -108,12 +116,14 @@ go run .
 ### 4. Or Build a Standalone Binary
 
 **Linux / macOS:**
+
 ```bash
 go build -o airclipboard .
 ./airclipboard
 ```
 
 **Cross-Compile from Linux:**
+
 ```bash
 # Windows (64-bit)
 GOOS=windows GOARCH=amd64 go build -o airclipboard.exe .
@@ -138,14 +148,14 @@ Open the printed `http://192.168.x.x:5003` URL in any browser on your phone, Ubu
 
 ## How to Use
 
-| Action | Desktop (Ubuntu / Windows / macOS) | Mobile (Android / iOS) |
-| :--- | :--- | :--- |
-| **Share Text** | Type in the box and click **Send** (or `Ctrl+Enter`) | Type/paste in the box and tap **Send** |
-| **Direct Paste (Text / Image / .txt)** | Click **Direct Paste**, or press `Ctrl+V` anywhere on the page | Tap **Direct Paste** &rarr; long-press &rarr; **Paste** in the box |
-| **Share Image or `.txt` File** | `Ctrl+V` file/screenshot, drag &amp; drop, or click **Image** / **.txt** | Tap **Image** or **.txt** to select a file |
-| **Quick Copy Latest Clip** | Press `Ctrl+C` anywhere (with nothing selected) or click big **Copy** | Tap the large **Copy** button below any clip |
-| **Search & Filter** | Search box, **All / Text / Images**, or **Filter** date range | Same on mobile |
-| **Delete** | Click **Delete** on an item, or **Clear All** to wipe all | Tap **Delete** or **Clear All** |
+| Action                                 | Desktop (Ubuntu / Windows / macOS)                                       | Mobile (Android / iOS)                                             |
+| :------------------------------------- | :----------------------------------------------------------------------- | :----------------------------------------------------------------- |
+| **Share Text**                         | Type in the box and click **Send** (or `Ctrl+Enter`)                     | Type/paste in the box and tap **Send**                             |
+| **Direct Paste (Text / Image / .txt)** | Click **Direct Paste**, or press `Ctrl+V` anywhere on the page           | Tap **Direct Paste** &rarr; long-press &rarr; **Paste** in the box |
+| **Share Image or `.txt` File**         | `Ctrl+V` file/screenshot, drag &amp; drop, or click **Image** / **.txt** | Tap **Image** or **.txt** to select a file                         |
+| **Quick Copy Latest Clip**             | Press `Ctrl+C` anywhere (with nothing selected) or click big **Copy**    | Tap the large **Copy** button below any clip                       |
+| **Search & Filter**                    | Search box, **All / Text / Images**, or **Filter** date range            | Same on mobile                                                     |
+| **Delete**                             | Click **Delete** on an item, or **Clear All** to wipe all                | Tap **Delete** or **Clear All**                                    |
 
 > [!TIP]
 > You can click any LAN URL chip in the top-right header to copy it directly and send it to another device.
@@ -154,13 +164,15 @@ Open the printed `http://192.168.x.x:5003` URL in any browser on your phone, Ubu
 
 ## Configuration Flags
 
-| Flag | Default | Description |
-| :--- | :--- | :--- |
-| `-port` | `5003` | HTTP port to listen on |
-| `-data` | `./data` | Directory where `airclipboard.db` and `uploads/` are stored |
-| `-allow-public` | `false` | Set `-allow-public=true` only if you intentionally want to allow non-LAN/public IPs |
+| Flag            | Default  | Description                                                                         |
+| :-------------- | :------- | :---------------------------------------------------------------------------------- |
+| `-port`         | `5003`   | HTTP port to listen on                                                              |
+| `-data`         | `./data` | Directory where `airclipboard.db` and `uploads/` are stored                         |
+| `-allow-public` | `false`  | Set `-allow-public=true` only if you intentionally want to allow non-LAN/public IPs |
+| `-max-mb`       | `200`    | Maximum upload size in MB (`0` for unlimited)                                       |
 
 Example with custom port and data path:
+
 ```bash
 ./airclipboard -port 8080 -data /var/lib/airclipboard
 ```

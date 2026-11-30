@@ -349,6 +349,81 @@ func TestTxtFileUploadAndValidation(t *testing.T) {
 	}
 }
 
+func TestGenericFileUploadServeAndDelete(t *testing.T) {
+	srv, dir := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	payload := []byte("%PDF-1.4\n%sample pdf payload")
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("file", "report.pdf")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	_, _ = part.Write(payload)
+	mw.Close()
+
+	resp, err := http.Post(ts.URL+"/api/items", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatalf("POST generic file: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("expected 201, got %d", resp.StatusCode)
+	}
+
+	var created ClipItem
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode file item: %v", err)
+	}
+	if created.Kind != "file" || created.FileName != "report.pdf" || created.FileURL == "" {
+		t.Fatalf("unexpected file item: %+v", created)
+	}
+
+	// Verify file filter works.
+	listResp, err := http.Get(ts.URL + "/api/items?kind=file")
+	if err != nil {
+		t.Fatalf("GET kind=file: %v", err)
+	}
+	var res ListResult
+	_ = json.NewDecoder(listResp.Body).Decode(&res)
+	listResp.Body.Close()
+	if res.Total != 1 || res.Items[0].ID != created.ID {
+		t.Fatalf("expected 1 file item, got %+v", res)
+	}
+
+	// Verify download sets attachment disposition and sandbox CSP.
+	dlResp, err := http.Get(ts.URL + created.FileURL + "?dl=1&name=" + created.FileName)
+	if err != nil {
+		t.Fatalf("GET file download: %v", err)
+	}
+	dlBytes, _ := io.ReadAll(dlResp.Body)
+	dlResp.Body.Close()
+	if dlResp.StatusCode != http.StatusOK || !bytes.Equal(dlBytes, payload) {
+		t.Fatalf("download mismatch: status=%d len=%d", dlResp.StatusCode, len(dlBytes))
+	}
+	if !strings.Contains(dlResp.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("expected attachment disposition, got %q", dlResp.Header.Get("Content-Disposition"))
+	}
+	if dlResp.Header.Get("Content-Security-Policy") != "sandbox" {
+		t.Fatalf("expected sandbox CSP header, got %q", dlResp.Header.Get("Content-Security-Policy"))
+	}
+
+	// Delete removes the stored file from disk.
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/items/"+created.ID, nil)
+	delResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE file: %v", err)
+	}
+	delResp.Body.Close()
+
+	storedPath := filepath.Join(dir, "uploads", filepath.Base(created.FileURL))
+	if _, err := os.Stat(storedPath); !os.IsNotExist(err) {
+		t.Fatalf("expected stored file to be removed, stat err=%v", err)
+	}
+}
+
 func TestLANOnlyMiddleware(t *testing.T) {
 	srv, _ := newTestServer(t)
 	handler := srv.Handler()

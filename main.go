@@ -32,18 +32,20 @@ import (
 var indexHTML []byte
 
 const (
-	maxUploadBytes   = 25 << 20 // 25 MB max upload size
-	maxTextFileBytes = 10 << 20 // 10 MB max .txt file size
-	defaultLimit     = 50
-	maxLimit         = 200
+	defaultMaxUploadMB = 200      // 200 MB default max upload size
+	maxTextFileBytes   = 10 << 20 // 10 MB max .txt inline preview size
+	multipartMemBytes  = 32 << 20 // 32 MB RAM threshold before spilling multipart to temp disk
+	defaultLimit       = 50
+	maxLimit           = 200
 )
 
-// ClipItem represents a shared text snippet or image on the LAN clipboard.
+// ClipItem represents a shared text snippet, image, or file on the LAN clipboard.
 type ClipItem struct {
 	ID          string    `json:"id"`
-	Kind        string    `json:"kind"` // "text" or "image"
+	Kind        string    `json:"kind"` // "text", "image", or "file"
 	Text        string    `json:"text,omitempty"`
 	ImageURL    string    `json:"imageUrl,omitempty"`
+	FileURL     string    `json:"fileUrl,omitempty"`
 	FileName    string    `json:"fileName,omitempty"`
 	MimeType    string    `json:"mimeType,omitempty"`
 	Size        int64     `json:"size,omitempty"`
@@ -121,6 +123,7 @@ func (s *Store) initSchema() error {
 		kind         TEXT NOT NULL,
 		text         TEXT NOT NULL DEFAULT '',
 		image_url    TEXT NOT NULL DEFAULT '',
+		file_url     TEXT NOT NULL DEFAULT '',
 		file_name    TEXT NOT NULL DEFAULT '',
 		mime_type    TEXT NOT NULL DEFAULT '',
 		size         INTEGER NOT NULL DEFAULT 0,
@@ -134,11 +137,37 @@ func (s *Store) initSchema() error {
 	if _, err := s.db.Exec(schema); err != nil {
 		return fmt.Errorf("init schema: %w", err)
 	}
+	if err := s.ensureColumn("file_url", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("ensure file_url column: %w", err)
+	}
 	if err := s.ensureCreatedDateColumn(); err != nil {
 		return fmt.Errorf("ensure created_date column: %w", err)
 	}
 	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_clips_created_date ON clips (created_date, created_at DESC)`); err != nil {
 		return fmt.Errorf("create created_date index: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) ensureColumn(colName, colDef string) error {
+	rows, err := s.db.Query(`PRAGMA table_info(clips)`)
+	if err != nil {
+		return err
+	}
+	hasCol := false
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err == nil && name == colName {
+			hasCol = true
+		}
+	}
+	rows.Close()
+	if !hasCol {
+		_, err := s.db.Exec(fmt.Sprintf(`ALTER TABLE clips ADD COLUMN %s %s`, colName, colDef))
+		return err
 	}
 	return nil
 }
@@ -281,7 +310,7 @@ func (s *Store) List(query, kind, fromDate, toDate string, limit, offset int) (L
 	var where []string
 	var args []any
 
-	if kind == "text" || kind == "image" {
+	if kind == "text" || kind == "image" || kind == "file" {
 		where = append(where, "kind = ?")
 		args = append(args, kind)
 	}
@@ -315,7 +344,7 @@ func (s *Store) List(query, kind, fromDate, toDate string, limit, offset int) (L
 	}
 
 	listSQL := fmt.Sprintf(`
-		SELECT id, kind, text, image_url, file_name, mime_type, size, device, created_date, created_at
+		SELECT id, kind, text, image_url, file_url, file_name, mime_type, size, device, created_date, created_at
 		FROM clips
 		%s
 		ORDER BY created_at DESC
@@ -334,7 +363,7 @@ func (s *Store) List(query, kind, fromDate, toDate string, limit, offset int) (L
 		var it ClipItem
 		var createdNano int64
 		if err := rows.Scan(
-			&it.ID, &it.Kind, &it.Text, &it.ImageURL, &it.FileName,
+			&it.ID, &it.Kind, &it.Text, &it.ImageURL, &it.FileURL, &it.FileName,
 			&it.MimeType, &it.Size, &it.Device, &it.CreatedDate, &createdNano,
 		); err != nil {
 			return ListResult{}, err
@@ -364,10 +393,10 @@ func (s *Store) Add(item ClipItem) error {
 		item.CreatedDate = item.CreatedAt.In(time.Local).Format("2006-01-02")
 	}
 	_, err := s.db.Exec(`
-		INSERT INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_date, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO clips (id, kind, text, image_url, file_url, file_name, mime_type, size, device, created_date, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
-		item.ID, item.Kind, item.Text, item.ImageURL, item.FileName,
+		item.ID, item.Kind, item.Text, item.ImageURL, item.FileURL, item.FileName,
 		item.MimeType, item.Size, item.Device, item.CreatedDate, item.CreatedAt.UnixNano(),
 	)
 	if err != nil {
@@ -378,8 +407,9 @@ func (s *Store) Add(item ClipItem) error {
 }
 
 func (s *Store) Delete(id string) (bool, error) {
-	var kind, fileName string
-	err := s.db.QueryRow(`SELECT kind, file_name FROM clips WHERE id = ?`, id).Scan(&kind, &fileName)
+	var kind, imageURL, fileURL, fileName string
+	err := s.db.QueryRow(`SELECT kind, image_url, file_url, file_name FROM clips WHERE id = ?`, id).
+		Scan(&kind, &imageURL, &fileURL, &fileName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -396,23 +426,43 @@ func (s *Store) Delete(id string) (bool, error) {
 		return false, nil
 	}
 
-	if kind == "image" && fileName != "" {
-		_ = os.Remove(filepath.Join(s.uploadsDir, filepath.Base(fileName)))
-	}
+	s.removeStoredAsset(kind, imageURL, fileURL, fileName)
 	s.notify()
 	return true, nil
 }
 
+func (s *Store) removeStoredAsset(kind, imageURL, fileURL, fileName string) {
+	var target string
+	switch kind {
+	case "image":
+		if imageURL != "" {
+			target = filepath.Base(imageURL)
+		} else {
+			target = filepath.Base(fileName)
+		}
+	case "file":
+		if fileURL != "" {
+			target = filepath.Base(fileURL)
+		}
+	}
+	if target != "" && target != "." && target != ".." {
+		_ = os.Remove(filepath.Join(s.uploadsDir, target))
+	}
+}
+
 func (s *Store) ClearAll() error {
-	rows, err := s.db.Query(`SELECT file_name FROM clips WHERE kind = 'image' AND file_name != ''`)
+	rows, err := s.db.Query(`SELECT kind, image_url, file_url, file_name FROM clips WHERE kind IN ('image', 'file')`)
 	if err != nil {
 		return err
 	}
-	var files []string
+	type asset struct {
+		kind, imageURL, fileURL, fileName string
+	}
+	var assets []asset
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err == nil {
-			files = append(files, name)
+		var a asset
+		if err := rows.Scan(&a.kind, &a.imageURL, &a.fileURL, &a.fileName); err == nil {
+			assets = append(assets, a)
 		}
 	}
 	rows.Close()
@@ -420,8 +470,8 @@ func (s *Store) ClearAll() error {
 	if _, err := s.db.Exec(`DELETE FROM clips`); err != nil {
 		return err
 	}
-	for _, f := range files {
-		_ = os.Remove(filepath.Join(s.uploadsDir, filepath.Base(f)))
+	for _, a := range assets {
+		s.removeStoredAsset(a.kind, a.imageURL, a.fileURL, a.fileName)
 	}
 	s.notify()
 	return nil
@@ -454,13 +504,19 @@ func (s *Store) notify() {
 }
 
 type Server struct {
-	store       *Store
-	port        string
-	allowPublic bool
+	store          *Store
+	port           string
+	allowPublic    bool
+	maxUploadBytes int64
 }
 
 func NewServer(store *Store, port string, allowPublic bool) *Server {
-	return &Server{store: store, port: port, allowPublic: allowPublic}
+	return &Server{
+		store:          store,
+		port:           port,
+		allowPublic:    allowPublic,
+		maxUploadBytes: defaultMaxUploadMB << 20,
+	}
 }
 
 func (srv *Server) Handler() http.Handler {
@@ -514,9 +570,10 @@ func (srv *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 func (srv *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"port":    srv.port,
-		"lanOnly": !srv.allowPublic,
-		"urls":    getLANURLs(srv.port),
+		"port":        srv.port,
+		"lanOnly":     !srv.allowPublic,
+		"maxUploadMB": srv.maxUploadBytes >> 20,
+		"urls":        getLANURLs(srv.port),
 	})
 }
 
@@ -538,14 +595,24 @@ func (srv *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (srv *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if srv.maxUploadBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, srv.maxUploadBytes)
+	}
 	ct := r.Header.Get("Content-Type")
 	device := detectDevice(r.UserAgent())
 
 	if strings.HasPrefix(ct, "multipart/form-data") {
-		if err := r.ParseMultipartForm(maxUploadBytes); err != nil {
-			writeError(w, http.StatusBadRequest, "file too large or invalid form data (max 25MB)")
+		if err := r.ParseMultipartForm(multipartMemBytes); err != nil {
+			limitMB := srv.maxUploadBytes >> 20
+			if limitMB > 0 {
+				writeError(w, http.StatusBadRequest, fmt.Sprintf("file too large or invalid form data (max %dMB)", limitMB))
+			} else {
+				writeError(w, http.StatusBadRequest, "invalid multipart form data")
+			}
 			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
 		}
 		if file, header, err := r.FormFile("image"); err == nil {
 			defer file.Close()
@@ -567,9 +634,19 @@ func (srv *Server) handleCreateItem(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusCreated, item)
 			return
 		}
+		if file, header, err := r.FormFile("file"); err == nil {
+			defer file.Close()
+			item, status, errMsg := srv.saveGenericFile(file, header.Filename, header.Header.Get("Content-Type"), device)
+			if errMsg != "" {
+				writeError(w, status, errMsg)
+				return
+			}
+			writeJSON(w, http.StatusCreated, item)
+			return
+		}
 		text := strings.TrimSpace(r.FormValue("text"))
 		if text == "" {
-			writeError(w, http.StatusBadRequest, "text or image is required")
+			writeError(w, http.StatusBadRequest, "text or file is required")
 			return
 		}
 		item := ClipItem{
@@ -712,6 +789,88 @@ func (srv *Server) saveTextFile(src io.Reader, origName, headerMime, device stri
 	return item, http.StatusCreated, ""
 }
 
+func (srv *Server) saveGenericFile(src io.Reader, origName, headerMime, device string) (ClipItem, int, string) {
+	baseName := filepath.Base(strings.TrimSpace(origName))
+	if baseName == "" || baseName == "." || baseName == ".." {
+		baseName = "shared-file.bin"
+	}
+
+	ext := sanitizeExt(filepath.Ext(baseName))
+	id := newID()
+	storedName := id + ext
+	destPath := filepath.Join(srv.store.uploadsDir, storedName)
+
+	dst, err := os.Create(destPath)
+	if err != nil {
+		return ClipItem{}, http.StatusInternalServerError, "failed to store file"
+	}
+
+	head := make([]byte, 512)
+	n, err := io.ReadFull(src, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		dst.Close()
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusBadRequest, "failed to read uploaded file"
+	}
+	head = head[:n]
+
+	var total int64
+	if len(head) > 0 {
+		wn, werr := dst.Write(head)
+		total += int64(wn)
+		if werr != nil {
+			dst.Close()
+			_ = os.Remove(destPath)
+			return ClipItem{}, http.StatusInternalServerError, "failed to write file"
+		}
+	}
+	rest, err := io.Copy(dst, src)
+	total += rest
+	closeErr := dst.Close()
+	if err != nil || closeErr != nil {
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusInternalServerError, "failed to save file"
+	}
+	if total == 0 {
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusBadRequest, "uploaded file is empty"
+	}
+
+	mimeType := strings.TrimSpace(headerMime)
+	if mimeType == "" {
+		mimeType = http.DetectContentType(head)
+	}
+
+	item := ClipItem{
+		ID:        id,
+		Kind:      "file",
+		FileURL:   "/uploads/" + storedName,
+		FileName:  baseName,
+		MimeType:  mimeType,
+		Size:      total,
+		Device:    device,
+		CreatedAt: time.Now(),
+	}
+	if err := srv.store.Add(item); err != nil {
+		_ = os.Remove(destPath)
+		return ClipItem{}, http.StatusInternalServerError, "failed to record file item"
+	}
+	return item, http.StatusCreated, ""
+}
+
+func sanitizeExt(ext string) string {
+	ext = strings.ToLower(strings.TrimSpace(ext))
+	if ext == "" || len(ext) > 16 || ext[0] != '.' {
+		return ".bin"
+	}
+	for _, ch := range ext[1:] {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) {
+			return ".bin"
+		}
+	}
+	return ext
+}
+
 func (srv *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -745,6 +904,21 @@ func (srv *Server) handleUploadServe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fullPath := filepath.Join(srv.store.uploadsDir, name)
+	ext := strings.ToLower(filepath.Ext(name))
+	isRasterImg := ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif" || ext == ".webp" || ext == ".bmp"
+
+	// Force download + sandbox for any non-image or explicit ?dl=1 request so active content
+	// such as uploaded .html or .svg files cannot execute inline in the browser origin.
+	if r.URL.Query().Get("dl") == "1" || !isRasterImg {
+		dlName := filepath.Base(strings.TrimSpace(r.URL.Query().Get("name")))
+		if dlName == "" || dlName == "." || dlName == ".." {
+			dlName = name
+		}
+		dlName = strings.NewReplacer(`"`, "", "\r", "", "\n", "").Replace(dlName)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, dlName))
+		w.Header().Set("Content-Security-Policy", "sandbox")
+	}
+
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	http.ServeFile(w, r, fullPath)
 }
@@ -876,8 +1050,9 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func main() {
 	port := flag.String("port", "5003", "HTTP port to listen on")
-	dataDir := flag.String("data", "./data", "Directory for storing SQLite DB and uploaded images")
+	dataDir := flag.String("data", "./data", "Directory for storing SQLite DB and uploaded files")
 	allowPublic := flag.Bool("allow-public", false, "Allow non-LAN/public IP addresses (disabled by default)")
+	maxMB := flag.Int("max-mb", defaultMaxUploadMB, "Max file upload size in MB (0 for unlimited)")
 	flag.Parse()
 
 	store, err := NewStore(*dataDir)
@@ -887,6 +1062,11 @@ func main() {
 	defer store.Close()
 
 	srv := NewServer(store, *port, *allowPublic)
+	if *maxMB <= 0 {
+		srv.maxUploadBytes = 0
+	} else {
+		srv.maxUploadBytes = int64(*maxMB) << 20
+	}
 	httpServer := &http.Server{
 		Addr:              ":" + *port,
 		Handler:           srv.Handler(),
