@@ -35,7 +35,8 @@
   - Copy images (converted to PNG via `<canvas>`) or download directly, plus click any image to zoom in a lightbox modal.
   - Delete individual clips or use **Clear All** with a custom dark-themed confirmation dialog.
 - **Real-Time Sync (SSE)**: Any paste or deletion updates all open devices on the network instantly without refreshing.
-- **Search, Filter & Pagination**: Search text, filenames, or device names; filter by `All` / `Text` / `Images`; paginate large histories with **Load More**.
+- **Search, Type & Date Range Filter**: Search text, filenames, or device names; filter by `All` / `Text` / `Images` or pick a **From / To date range** (with Today / 7d / 30d presets); paginate large histories with **Load More**.
+- **Light & Dark Theme**: Minimalist neutral UI with a Light/Dark toggle saved in your browser.
 - **Auto-Initialized Pure-Go SQLite**: Uses `modernc.org/sqlite` (zero CGO) in WAL mode—automatically creates `data/airclipboard.db` and `data/uploads/` on first launch.
 - **Strictly LAN-Only by Default**: Blocks non-private/public IP addresses with `403 Forbidden` (ignores spoofable proxy headers).
 
@@ -155,7 +156,7 @@ Example with custom port and data path:
 - **API Endpoints**:
   - `GET /` — Embedded web UI
   - `GET /api/info` — Port, `lanOnly` status, and detected LAN URLs
-  - `GET /api/items?q=&kind=&limit=50&offset=0` — Search, filter, and paginated clip list
+  - `GET /api/items?q=&kind=&from=&to=&limit=50&offset=0` — Search, filter by type/date range, and paginated clip list
   - `POST /api/items` — Create text (`application/json`) or upload image (`multipart/form-data`)
   - `DELETE /api/items/{id}` — Delete a single item
   - `DELETE /api/items` — Clear all items

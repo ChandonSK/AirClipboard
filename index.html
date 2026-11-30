@@ -6,19 +6,46 @@
   <title>AirClipboard</title>
   <style>
     :root {
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --surface-2: #273449;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --primary: #3b82f6;
-      --primary-hover: #2563eb;
-      --accent: #10b981;
-      --accent-hover: #059669;
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --surface-subtle: #f1f1ee;
+      --border: #e4e4e0;
+      --border-strong: #d0d0ca;
+      --text: #18181b;
+      --muted: #71717a;
+      --accent: #18181b;
+      --accent-text: #ffffff;
+      --accent-hover: #27272a;
+      --danger: #dc2626;
+      --danger-soft: rgba(220, 38, 38, 0.08);
+      --live: #16a34a;
+      --warn: #d97706;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.08);
+      --radius: 8px;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #111113;
+      --surface: #18181b;
+      --surface-subtle: #202024;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #f4f4f5;
+      --accent-text: #18181b;
+      --accent-hover: #e4e4e7;
       --danger: #ef4444;
-      --danger-hover: #dc2626;
-      --radius: 12px;
+      --danger-soft: rgba(239, 68, 68, 0.12);
+      --live: #22c55e;
+      --warn: #f59e0b;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     * {
@@ -27,62 +54,70 @@
 
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
       min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .container {
-      max-width: 820px;
+    .wrap {
+      max-width: 740px;
       margin: 0 auto;
-      padding: 16px;
+      padding: 20px 16px 48px;
     }
 
-    header {
+    /* Top bar */
+    .topbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
+      padding-bottom: 16px;
       margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
     }
 
-    .title-row {
+    .brand {
       display: flex;
       align-items: center;
       gap: 10px;
     }
 
-    h1 {
-      font-size: 1.25rem;
+    .brand h1 {
       margin: 0;
-      font-weight: 700;
-      letter-spacing: -0.01em;
+      font-size: 1.1rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
     }
 
-    .status-pill {
+    .live-indicator {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      font-size: 0.75rem;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      gap: 5px;
+      font-size: 0.76rem;
       color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
 
-    .status-dot {
-      width: 8px;
-      height: 8px;
+    .live-dot {
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
-      background: #f59e0b;
+      background: var(--warn);
     }
 
-    .status-dot.connected {
-      background: var(--accent);
+    .live-dot.connected {
+      background: var(--live);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
     }
 
     .lan-urls {
@@ -91,166 +126,207 @@
       gap: 6px;
     }
 
-    .lan-chip {
-      font-size: 0.78rem;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    .lan-link {
       background: var(--surface);
-      color: #93c5fd;
+      color: var(--muted);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 6px;
       padding: 4px 9px;
+      font-size: 0.76rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       cursor: pointer;
     }
 
-    .lan-chip:hover {
-      border-color: var(--primary);
+    .lan-link:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
     }
 
+    .icon-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      width: 30px;
+      height: 28px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* Composer */
     .composer {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px;
-      margin-bottom: 20px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 16px;
+      overflow: hidden;
       transition: border-color 0.15s ease;
     }
 
-    .composer.dragover {
-      border-color: var(--primary);
-      background: var(--surface-2);
+    .composer:focus-within {
+      border-color: var(--border-strong);
     }
 
-    textarea {
+    .composer.dragover {
+      border-color: var(--accent);
+      background: var(--surface-subtle);
+    }
+
+    .composer textarea {
       width: 100%;
       min-height: 92px;
       resize: vertical;
-      background: var(--bg);
+      border: 0;
+      background: transparent;
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 12px;
-      font-size: 0.96rem;
+      padding: 13px 14px 8px;
+      font-size: 0.94rem;
       font-family: inherit;
       outline: none;
+      display: block;
     }
 
-    textarea:focus {
-      border-color: var(--primary);
+    .composer textarea::placeholder {
+      color: var(--muted);
     }
 
-    .actions {
+    .composer-bar {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 10px;
       align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--surface-subtle);
+      border-top: 1px solid var(--border);
     }
 
+    .composer-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .composer-submit {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .shortcut-hint {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    /* Buttons */
     button, .btn-link {
       appearance: none;
-      border: 1px solid transparent;
-      border-radius: 8px;
-      padding: 9px 14px;
-      font-size: 0.9rem;
-      font-weight: 600;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 500;
+      border-radius: 6px;
+      padding: 6px 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
       text-decoration: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
-      font-family: inherit;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
     }
 
-    button:active, .btn-link:active {
-      transform: translateY(1px);
+    button:hover, .btn-link:hover {
+      border-color: var(--border-strong);
+      background: var(--surface-subtle);
     }
 
-    .btn-primary {
-      background: var(--primary);
-      color: #fff;
-    }
-
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-
-    .btn-paste {
+    button.primary {
       background: var(--accent);
-      color: #042f2e;
+      color: var(--accent-text);
+      border-color: var(--accent);
+      padding: 6px 14px;
     }
 
-    .btn-paste:hover {
+    button.primary:hover {
       background: var(--accent-hover);
-      color: #fff;
+      border-color: var(--accent-hover);
     }
 
-    .btn-secondary {
-      background: var(--surface-2);
-      color: var(--text);
-      border-color: var(--border);
-    }
-
-    .btn-secondary:hover {
-      border-color: var(--muted);
-    }
-
-    .btn-danger {
+    button.ghost-danger {
       background: transparent;
-      color: #fca5a5;
-      border-color: rgba(239, 68, 68, 0.35);
+      color: var(--muted);
+      border-color: transparent;
     }
 
-    .btn-danger:hover {
+    button.ghost-danger:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-color: transparent;
+    }
+
+    button.danger-solid {
       background: var(--danger);
       color: #fff;
       border-color: var(--danger);
     }
 
-    .btn-sm {
-      padding: 6px 11px;
-      font-size: 0.82rem;
+    button.danger-solid:hover {
+      opacity: 0.92;
     }
 
-    .hint {
-      margin-left: auto;
+    button.sm, .btn-link.sm {
+      padding: 4px 9px;
       font-size: 0.78rem;
-      color: var(--muted);
     }
 
+    button.active-filter {
+      border-color: var(--accent);
+      background: var(--surface-subtle);
+    }
+
+    svg.ico {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
+
+    /* Quick Paste fallback for HTTP LAN */
     .quick-paste-box {
-      margin-top: 12px;
       padding: 12px;
-      border-radius: 9px;
-      border: 2px dashed var(--accent);
-      background: rgba(16, 185, 129, 0.08);
-      display: none;
+      border-top: 1px dashed var(--border-strong);
+      background: var(--surface-subtle);
     }
 
-    .quick-paste-box.open {
-      display: block;
-    }
-
-    .quick-paste-header {
+    .quick-paste-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      font-size: 0.8rem;
+      color: var(--muted);
       margin-bottom: 8px;
-      font-size: 0.85rem;
-      color: #6ee7b7;
-      font-weight: 600;
     }
 
     .quick-paste-pad {
-      min-height: 54px;
-      padding: 10px 12px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      color: var(--text);
+      min-height: 48px;
+      padding: 9px 11px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      font-size: 0.88rem;
       outline: none;
-      font-size: 0.92rem;
     }
 
     .quick-paste-pad:empty::before {
@@ -258,52 +334,287 @@
       color: var(--muted);
     }
 
-    .filter-bar {
+    /* Search & Filter Toolbar */
+    .toolbar {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
+    }
+
+    .search-box {
+      flex: 1 1 200px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box svg.ico {
+      position: absolute;
+      left: 10px;
+      color: var(--muted);
+      pointer-events: none;
     }
 
     .search-input {
-      flex: 1 1 220px;
+      width: 100%;
       background: var(--surface);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 8px 12px;
-      font-size: 0.9rem;
+      border-radius: 6px;
+      padding: 6px 10px 6px 30px;
+      font-size: 0.85rem;
       font-family: inherit;
       outline: none;
     }
 
     .search-input:focus {
-      border-color: var(--primary);
+      border-color: var(--border-strong);
     }
 
-    .filter-pills {
+    .segmented {
       display: inline-flex;
-      gap: 4px;
-      background: var(--surface);
+      background: var(--surface-subtle);
       border: 1px solid var(--border);
-      border-radius: 9px;
-      padding: 3px;
+      border-radius: 6px;
+      padding: 2px;
     }
 
-    .filter-pill {
+    .seg-btn {
+      border: none;
       background: transparent;
       color: var(--muted);
-      border: none;
-      border-radius: 6px;
-      padding: 5px 11px;
-      font-size: 0.82rem;
-      font-weight: 600;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      border-radius: 4px;
     }
 
-    .filter-pill.active {
-      background: var(--primary);
-      color: #fff;
+    .seg-btn:hover {
+      color: var(--text);
+      background: transparent;
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .filter-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: none;
+    }
+
+    .filter-dot.on {
+      display: inline-block;
+    }
+
+    /* Date Range Panel */
+    .date-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .date-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .date-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: end;
+      gap: 10px;
+    }
+
+    .date-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 150px;
+    }
+
+    .date-field label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .date-field input[type="date"] {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 0.84rem;
+      font-family: inherit;
+      outline: none;
+    }
+
+    .date-field input[type="date"]:focus {
+      border-color: var(--border-strong);
+    }
+
+    .date-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* Sub-header / List meta */
+    .list-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .list-meta-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .active-range-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 0.75rem;
+      color: var(--text);
+    }
+
+    .active-range-chip button {
+      border: none;
+      background: transparent;
+      padding: 0 2px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1;
+    }
+
+    .active-range-chip button:hover {
+      color: var(--text);
+    }
+
+    /* Clip list */
+    .items {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .item-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .type-tag {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .meta-sep {
+      opacity: 0.45;
+    }
+
+    .item-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .item-text {
+      margin: 0;
+      padding: 10px 12px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      max-height: 300px;
+      overflow: auto;
+    }
+
+    .item-text a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .item-image-wrap {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .item-image {
+      max-width: 100%;
+      max-height: 340px;
+      border-radius: 4px;
+      object-fit: contain;
+      cursor: zoom-in;
+    }
+
+    .empty {
+      text-align: center;
+      padding: 36px 16px;
+      color: var(--muted);
+      font-size: 0.88rem;
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
     }
 
     .load-more-wrap {
@@ -312,126 +623,25 @@
       margin-top: 14px;
     }
 
-    .list-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 10px;
-      color: var(--muted);
-      font-size: 0.88rem;
-    }
-
-    .items {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .item-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-    }
-
-    .item-meta {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-
-    .badge {
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    .badge-text {
-      background: rgba(59, 130, 246, 0.18);
-      color: #93c5fd;
-    }
-
-    .badge-image {
-      background: rgba(16, 185, 129, 0.18);
-      color: #6ee7b7;
-    }
-
-    .item-text {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 11px 12px;
-      margin: 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.88rem;
-      max-height: 320px;
-      overflow: auto;
-    }
-
-    .item-text a {
-      color: #60a5fa;
-      text-decoration: underline;
-    }
-
-    .item-image-wrap {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px;
-      display: flex;
-      justify-content: center;
-    }
-
-    .item-image {
-      max-width: 100%;
-      max-height: 360px;
-      border-radius: 6px;
-      object-fit: contain;
-      cursor: zoom-in;
-    }
-
-    .item-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 10px;
-    }
-
-    .empty {
-      text-align: center;
-      padding: 40px 16px;
-      color: var(--muted);
-      background: var(--surface);
-      border: 1px dashed var(--border);
-      border-radius: var(--radius);
-    }
-
+    /* Toast */
     .toast {
       position: fixed;
       bottom: 20px;
       left: 50%;
-      transform: translateX(-50%) translateY(16px);
-      background: #020617;
-      color: #f8fafc;
-      border: 1px solid var(--border);
-      padding: 10px 16px;
-      border-radius: 10px;
-      font-size: 0.88rem;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--text);
+      color: var(--bg);
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 500;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.18s ease, transform 0.18s ease;
+      transition: opacity 0.16s ease, transform 0.16s ease;
       z-index: 1000;
       max-width: 90vw;
       text-align: center;
+      box-shadow: var(--shadow-md);
     }
 
     .toast.show {
@@ -439,58 +649,21 @@
       transform: translateX(-50%) translateY(0);
     }
 
+    /* Dialogs */
     dialog.lightbox {
-      background: rgba(2, 6, 23, 0.92);
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: var(--radius);
       padding: 10px;
-      max-width: 95vw;
+      max-width: 94vw;
       max-height: 92vh;
-      color: var(--text);
+      box-shadow: var(--shadow-md);
     }
 
     dialog.lightbox::backdrop,
     dialog.confirm-dialog::backdrop {
-      background: rgba(2, 6, 23, 0.72);
-      backdrop-filter: blur(4px);
-    }
-
-    dialog.confirm-dialog {
-      background: var(--surface);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 20px;
-      width: min(380px, 92vw);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-    }
-
-    dialog.confirm-dialog h2 {
-      margin: 0 0 8px;
-      font-size: 1.05rem;
-      font-weight: 700;
-    }
-
-    dialog.confirm-dialog p {
-      margin: 0 0 18px;
-      font-size: 0.92rem;
-      color: var(--muted);
-    }
-
-    .confirm-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-    }
-
-    .btn-danger-solid {
-      background: var(--danger);
-      color: #fff;
-      border-color: var(--danger);
-    }
-
-    .btn-danger-solid:hover {
-      background: var(--danger-hover);
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(2px);
     }
 
     dialog.lightbox img {
@@ -498,7 +671,7 @@
       max-width: 90vw;
       max-height: 82vh;
       object-fit: contain;
-      border-radius: 8px;
+      border-radius: 4px;
     }
 
     .lightbox-bar {
@@ -507,87 +680,169 @@
       margin-top: 8px;
     }
 
+    dialog.confirm-dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      width: min(360px, 92vw);
+      box-shadow: var(--shadow-md);
+    }
+
+    dialog.confirm-dialog h2 {
+      margin: 0 0 6px;
+      font-size: 0.98rem;
+      font-weight: 600;
+    }
+
+    dialog.confirm-dialog p {
+      margin: 0 0 16px;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
     @media (max-width: 600px) {
-      .hint {
+      .shortcut-hint {
         display: none;
       }
-      .actions button {
-        flex: 1 1 auto;
+      .item-head {
+        align-items: flex-start;
       }
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div class="title-row">
+  <div class="wrap">
+    <header class="topbar">
+      <div class="brand">
         <h1>AirClipboard</h1>
-        <span class="status-pill">
-          <span id="statusDot" class="status-dot"></span>
+        <span class="live-indicator">
+          <span id="statusDot" class="live-dot"></span>
           <span id="statusText">Connecting</span>
         </span>
       </div>
-      <div id="lanUrls" class="lan-urls"></div>
+      <div class="topbar-right">
+        <div id="lanUrls" class="lan-urls"></div>
+        <button id="themeToggleBtn" type="button" class="icon-btn" title="Toggle theme" aria-label="Toggle theme"></button>
+      </div>
     </header>
 
     <section id="composer" class="composer">
       <textarea
         id="textInput"
-        placeholder="Type text here, drop an image, or press Ctrl+V anywhere on the page to share..."
+        placeholder="Write text, paste a screenshot (Ctrl+V), or drop an image..."
       ></textarea>
 
-      <div class="actions">
-        <button id="submitBtn" type="button" class="btn-primary">Submit</button>
-        <button id="directPasteBtn" type="button" class="btn-paste">Direct Paste</button>
-        <button id="imagePickBtn" type="button" class="btn-secondary">+ Image</button>
-        <input id="imageFileInput" type="file" accept="image/*" hidden />
-        <span class="hint">Ctrl+Enter to submit &bull; Ctrl+V anywhere to instant paste</span>
+      <div class="composer-bar">
+        <div class="composer-tools">
+          <button id="directPasteBtn" type="button" class="sm">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            Direct Paste
+          </button>
+          <button id="imagePickBtn" type="button" class="sm">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            Image
+          </button>
+          <input id="imageFileInput" type="file" accept="image/*" hidden />
+        </div>
+
+        <div class="composer-submit">
+          <span class="shortcut-hint">Ctrl+Enter to send</span>
+          <button id="submitBtn" type="button" class="primary sm">Send</button>
+        </div>
       </div>
 
-      <div id="quickPasteBox" class="quick-paste-box">
-        <div class="quick-paste-header">
-          <span>Tap &amp; Paste or press Ctrl+V below (instant auto-send)</span>
-          <button id="closeQuickPasteBtn" type="button" class="btn-secondary btn-sm">Close</button>
+      <div id="quickPasteBox" class="quick-paste-box" hidden>
+        <div class="quick-paste-head">
+          <span>Press Ctrl+V or long-press &rarr; Paste below (sends immediately)</span>
+          <button id="closeQuickPasteBtn" type="button" class="sm">Close</button>
         </div>
         <div
           id="quickPastePad"
           class="quick-paste-pad"
           contenteditable="true"
-          data-placeholder="Long-press -> Paste (Mobile) or Ctrl+V (PC) here for text or image..."
+          data-placeholder="Paste text or image here..."
         ></div>
       </div>
     </section>
 
-    <div class="filter-bar">
-      <input
-        id="searchInput"
-        type="search"
-        class="search-input"
-        placeholder="Search text, filename, or device..."
-        aria-label="Search shared items"
-      />
-      <div class="filter-pills" role="group" aria-label="Filter by type">
-        <button type="button" class="filter-pill active" data-kind="">All</button>
-        <button type="button" class="filter-pill" data-kind="text">Text</button>
-        <button type="button" class="filter-pill" data-kind="image">Images</button>
+    <div class="toolbar">
+      <div class="search-box">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input
+          id="searchInput"
+          type="search"
+          class="search-input"
+          placeholder="Search clips, files, devices..."
+          aria-label="Search shared items"
+        />
       </div>
+
+      <div class="segmented" role="group" aria-label="Filter by type">
+        <button type="button" class="seg-btn active" data-kind="">All</button>
+        <button type="button" class="seg-btn" data-kind="text">Text</button>
+        <button type="button" class="seg-btn" data-kind="image">Images</button>
+      </div>
+
+      <button id="filterToggleBtn" type="button" class="sm" aria-expanded="false">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        Filter
+        <span id="filterDot" class="filter-dot"></span>
+      </button>
     </div>
 
-    <div class="list-header">
-      <span id="itemCount">0 items</span>
-      <button id="clearAllBtn" type="button" class="btn-danger btn-sm" hidden>Clear All</button>
+    <section id="datePanel" class="date-panel" hidden>
+      <div class="date-presets">
+        <button type="button" class="sm preset-btn" data-preset="today">Today</button>
+        <button type="button" class="sm preset-btn" data-preset="7d">Last 7 Days</button>
+        <button type="button" class="sm preset-btn" data-preset="30d">Last 30 Days</button>
+        <button type="button" class="sm preset-btn" data-preset="all">All Time</button>
+      </div>
+      <div class="date-inputs">
+        <div class="date-field">
+          <label for="dateFromInput">From date</label>
+          <input id="dateFromInput" type="date" />
+        </div>
+        <div class="date-field">
+          <label for="dateToInput">To date</label>
+          <input id="dateToInput" type="date" />
+        </div>
+        <div class="date-actions">
+          <button id="applyDateBtn" type="button" class="primary sm">Apply</button>
+          <button id="resetDateBtn" type="button" class="sm">Reset</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="list-meta">
+      <div class="list-meta-left">
+        <span id="itemCount">0 items</span>
+        <span id="activeRangeChip" class="active-range-chip" hidden>
+          <span id="activeRangeText"></span>
+          <button id="clearRangeChipBtn" type="button" aria-label="Clear date range">&times;</button>
+        </span>
+      </div>
+      <button id="clearAllBtn" type="button" class="ghost-danger sm" hidden>Clear All</button>
     </div>
 
     <main id="itemsList" class="items"></main>
+
     <div id="loadMoreWrap" class="load-more-wrap" hidden>
-      <button id="loadMoreBtn" type="button" class="btn-secondary">Load More</button>
+      <button id="loadMoreBtn" type="button" class="sm">Load More</button>
     </div>
   </div>
 
   <dialog id="lightbox" class="lightbox">
     <img id="lightboxImg" alt="Full preview" />
     <div class="lightbox-bar">
-      <button id="closeLightboxBtn" type="button" class="btn-secondary btn-sm">Close</button>
+      <button id="closeLightboxBtn" type="button" class="sm">Close</button>
     </div>
   </dialog>
 
@@ -595,8 +850,8 @@
     <h2 id="confirmTitle">Confirm Action</h2>
     <p id="confirmMessage">Are you sure?</p>
     <div class="confirm-actions">
-      <button id="confirmCancelBtn" type="button" class="btn-secondary btn-sm">Cancel</button>
-      <button id="confirmOkBtn" type="button" class="btn-danger-solid btn-sm">Delete</button>
+      <button id="confirmCancelBtn" type="button" class="sm">Cancel</button>
+      <button id="confirmOkBtn" type="button" class="danger-solid sm">Delete</button>
     </div>
   </dialog>
 
@@ -628,17 +883,50 @@
     const confirmCancelBtn = document.getElementById("confirmCancelBtn");
     const confirmOkBtn = document.getElementById("confirmOkBtn");
     const searchInput = document.getElementById("searchInput");
-    const filterPills = document.querySelectorAll(".filter-pill");
+    const filterPills = document.querySelectorAll(".seg-btn");
+    const filterToggleBtn = document.getElementById("filterToggleBtn");
+    const filterDot = document.getElementById("filterDot");
+    const datePanel = document.getElementById("datePanel");
+    const dateFromInput = document.getElementById("dateFromInput");
+    const dateToInput = document.getElementById("dateToInput");
+    const applyDateBtn = document.getElementById("applyDateBtn");
+    const resetDateBtn = document.getElementById("resetDateBtn");
+    const presetBtns = document.querySelectorAll(".preset-btn");
+    const activeRangeChip = document.getElementById("activeRangeChip");
+    const activeRangeText = document.getElementById("activeRangeText");
+    const clearRangeChipBtn = document.getElementById("clearRangeChipBtn");
     const loadMoreWrap = document.getElementById("loadMoreWrap");
     const loadMoreBtn = document.getElementById("loadMoreBtn");
+    const themeToggleBtn = document.getElementById("themeToggleBtn");
 
     const PAGE_SIZE = 50;
     let currentItems = [];
     let currentTotal = 0;
     let currentKind = "";
     let currentQuery = "";
+    let currentFrom = "";
+    let currentTo = "";
     let searchTimer = null;
     let toastTimer = null;
+
+    function initTheme() {
+      const saved = localStorage.getItem("airclip-theme");
+      const preferred = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      applyTheme(preferred);
+    }
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      localStorage.setItem("airclip-theme", theme);
+      themeToggleBtn.innerHTML = theme === "dark"
+        ? '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
+        : '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+    }
+
+    themeToggleBtn.addEventListener("click", () => {
+      const curr = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      applyTheme(curr === "dark" ? "light" : "dark");
+    });
 
     function showToast(msg) {
       toastEl.textContent = msg;
@@ -654,10 +942,35 @@
       return (bytes / (1024 * 1024)).toFixed(2) + " MB";
     }
 
-    function formatTime(iso) {
+    function formatDateTime(iso) {
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return "";
-      return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })
+        + " · "
+        + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function localISODate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return y + "-" + m + "-" + day;
+    }
+
+    function updateDateFilterUI() {
+      const hasRange = Boolean(currentFrom || currentTo);
+      filterDot.classList.toggle("on", hasRange);
+      filterToggleBtn.classList.toggle("active-filter", hasRange || !datePanel.hidden);
+      activeRangeChip.hidden = !hasRange;
+      if (hasRange) {
+        if (currentFrom && currentTo) {
+          activeRangeText.textContent = currentFrom === currentTo ? currentFrom : (currentFrom + " to " + currentTo);
+        } else if (currentFrom) {
+          activeRangeText.textContent = "From " + currentFrom;
+        } else {
+          activeRangeText.textContent = "Until " + currentTo;
+        }
+      }
     }
 
     async function postText(text) {
@@ -676,7 +989,7 @@
         showToast(err.error || "Failed to submit text");
         return false;
       }
-      await loadItems();
+      await loadItems(false);
       return true;
     }
 
@@ -693,7 +1006,7 @@
         showToast(err.error || "Failed to upload image");
         return false;
       }
-      await loadItems();
+      await loadItems(false);
       return true;
     }
 
@@ -703,7 +1016,7 @@
         showToast("Failed to delete item");
         return;
       }
-      await loadItems();
+      await loadItems(false);
       showToast("Deleted");
     }
 
@@ -734,8 +1047,8 @@
         document.body.removeChild(ta);
       }
       if (ok) {
-        flashButton(btn, "Copied!");
-        showToast("Text copied to clipboard");
+        flashButton(btn, "Copied");
+        showToast("Copied to clipboard");
       } else {
         showToast("Copy blocked by browser");
       }
@@ -766,12 +1079,11 @@
 
         if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== "undefined" && window.isSecureContext) {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          flashButton(btn, "Copied!");
+          flashButton(btn, "Copied");
           showToast("Image copied to clipboard");
           return;
         }
 
-        // HTTP LAN fallback: select an offscreen rendered image element and trigger copy.
         const holder = document.createElement("div");
         holder.contentEditable = "true";
         holder.style.position = "fixed";
@@ -798,10 +1110,10 @@
         document.body.removeChild(holder);
 
         if (copied) {
-          flashButton(btn, "Copied!");
+          flashButton(btn, "Copied");
           showToast("Image copied");
         } else {
-          showToast("HTTP browser blocked image copy — long-press/right-click image or use Download");
+          showToast("HTTP browser blocked image copy — use Download or right-click image");
         }
       } catch (_) {
         showToast("Could not copy image — use Download or right-click -> Copy Image");
@@ -848,15 +1160,15 @@
       } else {
         itemCount.textContent = total + (total === 1 ? " item" : " items");
       }
-      clearAllBtn.hidden = total === 0 && !currentQuery && !currentKind;
+      clearAllBtn.hidden = total === 0;
       loadMoreWrap.hidden = !hasMore;
 
       if (items.length === 0) {
         const empty = document.createElement("div");
         empty.className = "empty";
-        empty.textContent = currentQuery || currentKind
-          ? "No matching items found."
-          : "Nothing shared yet. Type text, click Direct Paste, or drop an image.";
+        empty.textContent = currentQuery || currentKind || currentFrom || currentTo
+          ? "No clips match the current filter."
+          : "No clips yet. Write something above, press Ctrl+V, or click Direct Paste.";
         itemsList.appendChild(empty);
         return;
       }
@@ -865,13 +1177,16 @@
         const card = document.createElement("article");
         card.className = "item-card";
 
+        const head = document.createElement("div");
+        head.className = "item-head";
+
         const meta = document.createElement("div");
         meta.className = "item-meta";
 
-        const badge = document.createElement("span");
-        badge.className = "badge " + (item.kind === "image" ? "badge-image" : "badge-text");
-        badge.textContent = item.kind === "image" ? "Image" : "Text";
-        meta.appendChild(badge);
+        const typeTag = document.createElement("span");
+        typeTag.className = "type-tag";
+        typeTag.textContent = item.kind === "image" ? "Image" : "Text";
+        meta.appendChild(typeTag);
 
         if (item.device) {
           const dev = document.createElement("span");
@@ -879,17 +1194,59 @@
           meta.appendChild(dev);
         }
 
+        const sep = document.createElement("span");
+        sep.className = "meta-sep";
+        sep.textContent = "•";
+        meta.appendChild(sep);
+
         const timeEl = document.createElement("span");
-        timeEl.textContent = formatTime(item.createdAt);
+        timeEl.textContent = formatDateTime(item.createdAt);
         meta.appendChild(timeEl);
 
         if (item.kind === "image" && item.size) {
+          const sep2 = document.createElement("span");
+          sep2.className = "meta-sep";
+          sep2.textContent = "•";
+          meta.appendChild(sep2);
+
           const sizeEl = document.createElement("span");
           sizeEl.textContent = formatBytes(item.size);
           meta.appendChild(sizeEl);
         }
 
-        card.appendChild(meta);
+        head.appendChild(meta);
+
+        const actions = document.createElement("div");
+        actions.className = "item-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "sm";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", () => {
+          if (item.kind === "image") copyImage(item.imageUrl, copyBtn);
+          else copyText(item.text || "", copyBtn);
+        });
+        actions.appendChild(copyBtn);
+
+        if (item.kind === "image") {
+          const dl = document.createElement("a");
+          dl.className = "btn-link sm";
+          dl.href = item.imageUrl;
+          dl.download = item.fileName || "image.png";
+          dl.textContent = "Download";
+          actions.appendChild(dl);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "ghost-danger sm";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => deleteItem(item.id));
+        actions.appendChild(delBtn);
+
+        head.appendChild(actions);
+        card.appendChild(head);
 
         if (item.kind === "image") {
           const wrap = document.createElement("div");
@@ -912,36 +1269,6 @@
           card.appendChild(pre);
         }
 
-        const actions = document.createElement("div");
-        actions.className = "item-actions";
-
-        const copyBtn = document.createElement("button");
-        copyBtn.type = "button";
-        copyBtn.className = "btn-secondary btn-sm";
-        copyBtn.textContent = item.kind === "image" ? "Copy Image" : "Copy";
-        copyBtn.addEventListener("click", () => {
-          if (item.kind === "image") copyImage(item.imageUrl, copyBtn);
-          else copyText(item.text || "", copyBtn);
-        });
-        actions.appendChild(copyBtn);
-
-        if (item.kind === "image") {
-          const dl = document.createElement("a");
-          dl.className = "btn-link btn-secondary btn-sm";
-          dl.href = item.imageUrl;
-          dl.download = item.fileName || "image.png";
-          dl.textContent = "Download";
-          actions.appendChild(dl);
-        }
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "btn-danger btn-sm";
-        delBtn.textContent = "Delete";
-        delBtn.addEventListener("click", () => deleteItem(item.id));
-        actions.appendChild(delBtn);
-
-        card.appendChild(actions);
         itemsList.appendChild(card);
       }
     }
@@ -954,6 +1281,8 @@
       });
       if (currentQuery) params.set("q", currentQuery);
       if (currentKind) params.set("kind", currentKind);
+      if (currentFrom) params.set("from", currentFrom);
+      if (currentTo) params.set("to", currentTo);
 
       const res = await fetch("/api/items?" + params.toString(), { cache: "no-store" });
       if (!res.ok) return;
@@ -981,6 +1310,73 @@
       });
     }
 
+    filterToggleBtn.addEventListener("click", () => {
+      const willOpen = datePanel.hidden;
+      datePanel.hidden = !willOpen;
+      filterToggleBtn.setAttribute("aria-expanded", String(willOpen));
+      updateDateFilterUI();
+    });
+
+    applyDateBtn.addEventListener("click", () => {
+      currentFrom = dateFromInput.value;
+      currentTo = dateToInput.value;
+      if (currentFrom && currentTo && currentFrom > currentTo) {
+        const tmp = currentFrom;
+        currentFrom = currentTo;
+        currentTo = tmp;
+        dateFromInput.value = currentFrom;
+        dateToInput.value = currentTo;
+      }
+      datePanel.hidden = true;
+      filterToggleBtn.setAttribute("aria-expanded", "false");
+      updateDateFilterUI();
+      loadItems(false);
+    });
+
+    function clearDateFilter() {
+      currentFrom = "";
+      currentTo = "";
+      dateFromInput.value = "";
+      dateToInput.value = "";
+      updateDateFilterUI();
+      loadItems(false);
+    }
+
+    resetDateBtn.addEventListener("click", () => {
+      datePanel.hidden = true;
+      filterToggleBtn.setAttribute("aria-expanded", "false");
+      clearDateFilter();
+    });
+
+    clearRangeChipBtn.addEventListener("click", clearDateFilter);
+
+    for (const btn of presetBtns) {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.preset;
+        const today = new Date();
+        if (preset === "all") {
+          datePanel.hidden = true;
+          filterToggleBtn.setAttribute("aria-expanded", "false");
+          clearDateFilter();
+          return;
+        }
+        const toStr = localISODate(today);
+        const start = new Date(today);
+        if (preset === "7d") start.setDate(start.getDate() - 6);
+        if (preset === "30d") start.setDate(start.getDate() - 29);
+        const fromStr = localISODate(start);
+
+        dateFromInput.value = fromStr;
+        dateToInput.value = toStr;
+        currentFrom = fromStr;
+        currentTo = toStr;
+        datePanel.hidden = true;
+        filterToggleBtn.setAttribute("aria-expanded", "false");
+        updateDateFilterUI();
+        loadItems(false);
+      });
+    }
+
     loadMoreBtn.addEventListener("click", () => loadItems(true));
 
     async function loadInfo() {
@@ -991,7 +1387,7 @@
       for (const u of info.urls || []) {
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "lan-chip";
+        btn.className = "lan-link";
         btn.textContent = u;
         btn.title = "Copy LAN URL";
         btn.addEventListener("click", () => copyText(u, btn));
@@ -1007,7 +1403,7 @@
             const file = item.getAsFile();
             if (file) {
               const ok = await postImage(file, file.name || "pasted-image.png");
-              if (ok) showToast("Image pasted & shared!");
+              if (ok) showToast("Image shared");
               return true;
             }
           }
@@ -1017,7 +1413,7 @@
         for (const file of dt.files) {
           if (file.type.startsWith("image/")) {
             const ok = await postImage(file, file.name);
-            if (ok) showToast("Image pasted & shared!");
+            if (ok) showToast("Image shared");
             return true;
           }
         }
@@ -1025,25 +1421,24 @@
       const text = dt.getData ? dt.getData("text/plain") : "";
       if (text && text.trim()) {
         const ok = await postText(text);
-        if (ok) showToast("Text pasted & shared!");
+        if (ok) showToast("Text shared");
         return true;
       }
       return false;
     }
 
     function openQuickPasteFallback() {
-      quickPasteBox.classList.add("open");
+      quickPasteBox.hidden = false;
       quickPastePad.textContent = "";
       quickPastePad.focus();
     }
 
     function closeQuickPasteFallback() {
-      quickPasteBox.classList.remove("open");
+      quickPasteBox.hidden = true;
       quickPastePad.textContent = "";
     }
 
     async function handleDirectPaste() {
-      // Modern Clipboard API works on localhost and HTTPS origins.
       if (navigator.clipboard && window.isSecureContext) {
         if (typeof navigator.clipboard.read === "function") {
           try {
@@ -1053,7 +1448,7 @@
               if (imgType) {
                 const blob = await clipItem.getType(imgType);
                 const ok = await postImage(blob, "clipboard." + (imgType.split("/")[1] || "png"));
-                if (ok) showToast("Clipboard image shared!");
+                if (ok) showToast("Clipboard image shared");
                 return;
               }
             }
@@ -1063,16 +1458,14 @@
                 const txt = await blob.text();
                 if (txt.trim()) {
                   const ok = await postText(txt);
-                  if (ok) showToast("Clipboard text shared!");
+                  if (ok) showToast("Clipboard text shared");
                   return;
                 }
               }
             }
             showToast("Clipboard is empty");
             return;
-          } catch (_) {
-            // Fall through to readText or quick-paste fallback.
-          }
+          } catch (_) {}
         }
 
         if (typeof navigator.clipboard.readText === "function") {
@@ -1080,23 +1473,21 @@
             const txt = await navigator.clipboard.readText();
             if (txt && txt.trim()) {
               const ok = await postText(txt);
-              if (ok) showToast("Clipboard text shared!");
+              if (ok) showToast("Clipboard text shared");
               return;
             }
           } catch (_) {}
         }
       }
 
-      // HTTP LAN fallback: browsers hide navigator.clipboard on non-HTTPS origins.
-      // Open an auto-focused paste catcher so a single Ctrl+V or mobile Paste sends immediately.
       openQuickPasteFallback();
-      showToast("Browser HTTP security: press Ctrl+V or tap Paste inside the green box");
+      showToast("HTTP origin requires native paste inside the box");
     }
 
     submitBtn.addEventListener("click", async () => {
       if (await postText(textInput.value)) {
         textInput.value = "";
-        showToast("Shared!");
+        showToast("Shared");
       }
     });
 
@@ -1105,12 +1496,11 @@
         e.preventDefault();
         if (await postText(textInput.value)) {
           textInput.value = "";
-          showToast("Shared!");
+          showToast("Shared");
         }
       }
     });
 
-    // If an image is pasted while focused in the textarea, upload it directly.
     textInput.addEventListener("paste", async (e) => {
       const dt = e.clipboardData;
       if (!dt || !dt.items) return;
@@ -1119,7 +1509,7 @@
           e.preventDefault();
           const file = item.getAsFile();
           if (file && (await postImage(file, file.name || "pasted.png"))) {
-            showToast("Image pasted & shared!");
+            showToast("Image shared");
           }
           return;
         }
@@ -1136,10 +1526,9 @@
       if (!handled) showToast("Clipboard had no text or image");
     });
 
-    // Global paste anywhere outside text inputs instantly shares text or image.
     window.addEventListener("paste", async (e) => {
       const active = document.activeElement;
-      if (active === textInput || active === quickPastePad) return;
+      if (active === textInput || active === quickPastePad || active === searchInput) return;
       const handled = await handleClipboardDataTransfer(e.clipboardData);
       if (handled) e.preventDefault();
     });
@@ -1149,7 +1538,7 @@
       const file = imageFileInput.files && imageFileInput.files[0];
       if (!file) return;
       if (await postImage(file, file.name)) {
-        showToast("Image uploaded!");
+        showToast("Image uploaded");
       }
       imageFileInput.value = "";
     });
@@ -1164,7 +1553,7 @@
       composer.classList.remove("dragover");
       const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (file && file.type.startsWith("image/")) {
-        if (await postImage(file, file.name)) showToast("Image uploaded!");
+        if (await postImage(file, file.name)) showToast("Image uploaded");
       } else {
         showToast("Please drop an image file");
       }
@@ -1205,15 +1594,15 @@
 
     clearAllBtn.addEventListener("click", async () => {
       const ok = await openConfirmDialog({
-        title: "Clear All Items",
+        title: "Clear all clips",
         message: "Delete all shared text and images? This cannot be undone.",
         confirmLabel: "Delete All",
       });
       if (!ok) return;
       const res = await fetch("/api/items", { method: "DELETE" });
       if (res.ok) {
-        await loadItems();
-        showToast("All items cleared");
+        await loadItems(false);
+        showToast("All clips cleared");
       }
     });
 
@@ -1229,7 +1618,7 @@
         statusText.textContent = "Live";
       });
       es.addEventListener("update", () => {
-        loadItems();
+        loadItems(false);
       });
       es.onerror = () => {
         statusDot.classList.remove("connected");
@@ -1238,11 +1627,13 @@
     }
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") loadItems();
+      if (document.visibilityState === "visible") loadItems(false);
     });
 
+    initTheme();
+    updateDateFilterUI();
     loadInfo();
-    loadItems();
+    loadItems(false);
     connectSSE();
   </script>
 </body>

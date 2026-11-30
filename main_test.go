@@ -70,9 +70,9 @@ func TestTextCreateListDeleteAndPersist(t *testing.T) {
 		t.Fatalf("reload store: %v", err)
 	}
 	defer reloaded.Close()
-	got, err := reloaded.List("", "", 50, 0)
-	if err != nil || len(got.Items) != 1 || got.Items[0].ID != created.ID {
-		t.Fatalf("expected persisted item, got %+v err=%v", got, err)
+	got, err := reloaded.List("", "", "", "", 50, 0)
+	if err != nil || len(got.Items) != 1 || got.Items[0].ID != created.ID || got.Items[0].CreatedDate == "" {
+		t.Fatalf("expected persisted item with createdDate, got %+v err=%v", got, err)
 	}
 
 	// Delete the item.
@@ -176,12 +176,45 @@ func TestLegacyJSONMigration(t *testing.T) {
 	}
 	defer store.Close()
 
-	res, err := store.List("", "", 50, 0)
+	res, err := store.List("", "", "", "", 50, 0)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
 	if res.Total != 1 || res.Items[0].Text != "migrated from json" {
 		t.Fatalf("expected migrated item, got %+v", res)
+	}
+}
+
+func TestDateRangeFilter(t *testing.T) {
+	srv, _ := newTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	dates := []string{"2026-11-10", "2026-11-15", "2026-11-25"}
+	for i, d := range dates {
+		parsed, _ := time.ParseInLocation("2006-01-02", d, time.Local)
+		if err := srv.store.Add(ClipItem{
+			ID:          fmt.Sprintf("d-%d", i),
+			Kind:        "text",
+			Text:        "clip on " + d,
+			CreatedDate: d,
+			CreatedAt:   parsed.Add(12 * time.Hour),
+		}); err != nil {
+			t.Fatalf("add clip: %v", err)
+		}
+	}
+
+	resp, err := http.Get(ts.URL + "/api/items?from=2026-11-12&to=2026-11-20")
+	if err != nil {
+		t.Fatalf("GET date range: %v", err)
+	}
+	defer resp.Body.Close()
+	var res ListResult
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if res.Total != 1 || len(res.Items) != 1 || res.Items[0].CreatedDate != "2026-11-15" {
+		t.Fatalf("expected only 2026-11-15 item, got %+v", res)
 	}
 }
 

@@ -37,15 +37,16 @@ const (
 
 // ClipItem represents a shared text snippet or image on the LAN clipboard.
 type ClipItem struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"` // "text" or "image"
-	Text      string    `json:"text,omitempty"`
-	ImageURL  string    `json:"imageUrl,omitempty"`
-	FileName  string    `json:"fileName,omitempty"`
-	MimeType  string    `json:"mimeType,omitempty"`
-	Size      int64     `json:"size,omitempty"`
-	Device    string    `json:"device,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"` // "text" or "image"
+	Text        string    `json:"text,omitempty"`
+	ImageURL    string    `json:"imageUrl,omitempty"`
+	FileName    string    `json:"fileName,omitempty"`
+	MimeType    string    `json:"mimeType,omitempty"`
+	Size        int64     `json:"size,omitempty"`
+	Device      string    `json:"device,omitempty"`
+	CreatedDate string    `json:"createdDate"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // ListResult holds a paginated page of clips and total match metadata.
@@ -113,21 +114,82 @@ func (s *Store) initSchema() error {
 
 	schema := `
 	CREATE TABLE IF NOT EXISTS clips (
-		id         TEXT PRIMARY KEY,
-		kind       TEXT NOT NULL,
-		text       TEXT NOT NULL DEFAULT '',
-		image_url  TEXT NOT NULL DEFAULT '',
-		file_name  TEXT NOT NULL DEFAULT '',
-		mime_type  TEXT NOT NULL DEFAULT '',
-		size       INTEGER NOT NULL DEFAULT 0,
-		device     TEXT NOT NULL DEFAULT '',
-		created_at INTEGER NOT NULL
+		id           TEXT PRIMARY KEY,
+		kind         TEXT NOT NULL,
+		text         TEXT NOT NULL DEFAULT '',
+		image_url    TEXT NOT NULL DEFAULT '',
+		file_name    TEXT NOT NULL DEFAULT '',
+		mime_type    TEXT NOT NULL DEFAULT '',
+		size         INTEGER NOT NULL DEFAULT 0,
+		device       TEXT NOT NULL DEFAULT '',
+		created_date TEXT NOT NULL DEFAULT '',
+		created_at   INTEGER NOT NULL
 	);
 	CREATE INDEX IF NOT EXISTS idx_clips_created_at ON clips (created_at DESC);
 	CREATE INDEX IF NOT EXISTS idx_clips_kind_created ON clips (kind, created_at DESC);
 	`
 	if _, err := s.db.Exec(schema); err != nil {
 		return fmt.Errorf("init schema: %w", err)
+	}
+	if err := s.ensureCreatedDateColumn(); err != nil {
+		return fmt.Errorf("ensure created_date column: %w", err)
+	}
+	if _, err := s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_clips_created_date ON clips (created_date, created_at DESC)`); err != nil {
+		return fmt.Errorf("create created_date index: %w", err)
+	}
+	return nil
+}
+
+// ensureCreatedDateColumn adds and backfills created_date for databases created by earlier versions.
+func (s *Store) ensureCreatedDateColumn() error {
+	rows, err := s.db.Query(`PRAGMA table_info(clips)`)
+	if err != nil {
+		return err
+	}
+	hasCol := false
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dflt, &pk); err == nil && name == "created_date" {
+			hasCol = true
+		}
+	}
+	rows.Close()
+
+	if !hasCol {
+		if _, err := s.db.Exec(`ALTER TABLE clips ADD COLUMN created_date TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+
+	// Backfill any rows missing created_date using their created_at timestamp.
+	missing, err := s.db.Query(`SELECT id, created_at FROM clips WHERE created_date = ''`)
+	if err != nil {
+		return err
+	}
+	type rowData struct {
+		id   string
+		date string
+	}
+	var updates []rowData
+	for missing.Next() {
+		var id string
+		var nano int64
+		if err := missing.Scan(&id, &nano); err == nil {
+			updates = append(updates, rowData{
+				id:   id,
+				date: time.Unix(0, nano).In(time.Local).Format("2006-01-02"),
+			})
+		}
+	}
+	missing.Close()
+
+	for _, u := range updates {
+		if _, err := s.db.Exec(`UPDATE clips SET created_date = ? WHERE id = ?`, u.date, u.id); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -161,17 +223,21 @@ func (s *Store) migrateLegacyJSON() error {
 		return err
 	}
 	stmt, err := tx.Prepare(`
-		INSERT OR IGNORE INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT OR IGNORE INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_date, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
 	}
 	for _, it := range legacy {
+		createdDate := it.CreatedDate
+		if createdDate == "" {
+			createdDate = it.CreatedAt.In(time.Local).Format("2006-01-02")
+		}
 		if _, err := stmt.Exec(
 			it.ID, it.Kind, it.Text, it.ImageURL, it.FileName, it.MimeType, it.Size, it.Device,
-			it.CreatedAt.UnixNano(),
+			createdDate, it.CreatedAt.UnixNano(),
 		); err != nil {
 			stmt.Close()
 			_ = tx.Rollback()
@@ -186,7 +252,19 @@ func (s *Store) migrateLegacyJSON() error {
 	return nil
 }
 
-func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) {
+func validISODate(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", false
+	}
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		return "", false
+	}
+	return t.Format("2006-01-02"), true
+}
+
+func (s *Store) List(query, kind, fromDate, toDate string, limit, offset int) (ListResult, error) {
 	if limit <= 0 {
 		limit = defaultLimit
 	}
@@ -203,6 +281,15 @@ func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) 
 	if kind == "text" || kind == "image" {
 		where = append(where, "kind = ?")
 		args = append(args, kind)
+	}
+
+	if d, ok := validISODate(fromDate); ok {
+		where = append(where, "created_date >= ?")
+		args = append(args, d)
+	}
+	if d, ok := validISODate(toDate); ok {
+		where = append(where, "created_date <= ?")
+		args = append(args, d)
 	}
 
 	q := strings.TrimSpace(query)
@@ -225,7 +312,7 @@ func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) 
 	}
 
 	listSQL := fmt.Sprintf(`
-		SELECT id, kind, text, image_url, file_name, mime_type, size, device, created_at
+		SELECT id, kind, text, image_url, file_name, mime_type, size, device, created_date, created_at
 		FROM clips
 		%s
 		ORDER BY created_at DESC
@@ -245,11 +332,14 @@ func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) 
 		var createdNano int64
 		if err := rows.Scan(
 			&it.ID, &it.Kind, &it.Text, &it.ImageURL, &it.FileName,
-			&it.MimeType, &it.Size, &it.Device, &createdNano,
+			&it.MimeType, &it.Size, &it.Device, &it.CreatedDate, &createdNano,
 		); err != nil {
 			return ListResult{}, err
 		}
 		it.CreatedAt = time.Unix(0, createdNano)
+		if it.CreatedDate == "" {
+			it.CreatedDate = it.CreatedAt.In(time.Local).Format("2006-01-02")
+		}
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {
@@ -264,12 +354,18 @@ func (s *Store) List(query, kind string, limit, offset int) (ListResult, error) 
 }
 
 func (s *Store) Add(item ClipItem) error {
+	if item.CreatedAt.IsZero() {
+		item.CreatedAt = time.Now()
+	}
+	if item.CreatedDate == "" {
+		item.CreatedDate = item.CreatedAt.In(time.Local).Format("2006-01-02")
+	}
 	_, err := s.db.Exec(`
-		INSERT INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO clips (id, kind, text, image_url, file_name, mime_type, size, device, created_date, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		item.ID, item.Kind, item.Text, item.ImageURL, item.FileName,
-		item.MimeType, item.Size, item.Device, item.CreatedAt.UnixNano(),
+		item.MimeType, item.Size, item.Device, item.CreatedDate, item.CreatedAt.UnixNano(),
 	)
 	if err != nil {
 		return err
@@ -424,10 +520,12 @@ func (srv *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 func (srv *Server) handleListItems(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	kind := r.URL.Query().Get("kind")
+	fromDate := r.URL.Query().Get("from")
+	toDate := r.URL.Query().Get("to")
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 
-	result, err := srv.store.List(q, kind, limit, offset)
+	result, err := srv.store.List(q, kind, fromDate, toDate, limit, offset)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load items")
 		return
