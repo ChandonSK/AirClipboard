@@ -1,29 +1,149 @@
-# AirClipboard
+```text
+    ___    _       ______ __ _       __                         __
+   /   |  (_)_____/ ____// /(_)___  / /_  ____  ____ __________/ /
+  / /| | / // ___/ /    / // // __ \/ __ \/ __ \/ __ `/ ___/ __  /
+ / ___ |/ // /  / /___ / // // /_/ / /_/ / /_/ / /_/ / /  / /_/ /
+/_/  |_/_//_/   \____//_//_// .___/_.___/\____/\__,_/_/   \__,_/
+                           /_/
+        Instant LAN Text & Image Sharing Across All Your Devices
+```
 
-A lightweight, zero-config LAN copy-paste sharing server written in pure Go (with embedded web UI and pure-Go SQLite storage). Share text snippets and images instantly across Android, iOS, Ubuntu, Windows, and macOS over your local Wi-Fi/LAN.
+<p align="center">
+  <strong>Zero-config, single-binary LAN copy-paste sharing server built with Go &amp; Pure-Go SQLite.</strong><br/>
+  Share text snippets and images seamlessly between <strong>Android, iOS, Ubuntu, Windows, and macOS</strong> on your local network.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go Version" />
+  <img src="https://img.shields.io/badge/Database-SQLite_(WAL)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/Security-LAN--Only-10B981?style=flat-square" alt="LAN Only" />
+  <img src="https://img.shields.io/badge/Default_Port-5003-3B82F6?style=flat-square" alt="Port 5003" />
+</p>
+
+---
 
 ## Features
-- **Text & Image Sharing**: Type/submit text, paste images (`Ctrl+V`), drag & drop, or pick files from mobile/desktop.
-- **Direct Paste & HTTP LAN Support**: Reads clipboard text/images directly where supported (`localhost`/HTTPS), with an instant auto-submitting paste catcher fallback for non-HTTPS LAN IPs.
-- **One-Click Copy & Delete**: Copy text or images (with PNG conversion) and delete individual items or clear all with a custom confirmation dialog.
-- **Live Sync (SSE)**: Changes appear immediately across all connected devices.
-- **Search, Filter & Pagination**: Filter by `All` / `Text` / `Images`, search text/device/filename, and paginate with `Load More`.
-- **Auto-Initialized SQLite (`data/airclipboard.db`)**: Pure-Go SQLite (`modernc.org/sqlite`, WAL mode) created automatically on first run—no external database or CGO required.
-- **LAN-Only by Default**: Blocks non-private/public IP addresses with `403 Forbidden` unless `-allow-public` is explicitly set.
 
-## Run
+- **Text & Image Clipboard Sharing**: Post text snippets or images (PNG, JPG, GIF, WebP, BMP up to 25 MB).
+- **Direct Paste Button (No Input Required)**: Click **Direct Paste** to read text or images straight from your OS clipboard and share immediately.
+  - On `localhost` / HTTPS, uses the native Clipboard API (`navigator.clipboard.read()`).
+  - On plain `http://<LAN-IP>:5003` (where browsers restrict `navigator.clipboard`), opens an auto-focused **Quick Paste** pad—one `Ctrl+V` or mobile **Paste** tap auto-uploads immediately.
+- **Global `Ctrl+V` / `Cmd+V`**: Press `Ctrl+V` anywhere on the page to instantly share clipboard text or screenshots.
+- **Drag & Drop + Mobile File Picker**: Drop images onto the composer or tap **+ Image** to pick a photo/screenshot from your phone.
+- **One-Click Copy, Download & Delete**:
+  - Copy text on both desktop and mobile HTTP LAN (with automatic `execCommand('copy')` fallback).
+  - Copy images (converted to PNG via `<canvas>`) or download directly, plus click any image to zoom in a lightbox modal.
+  - Delete individual clips or use **Clear All** with a custom dark-themed confirmation dialog.
+- **Real-Time Sync (SSE)**: Any paste or deletion updates all open devices on the network instantly without refreshing.
+- **Search, Filter & Pagination**: Search text, filenames, or device names; filter by `All` / `Text` / `Images`; paginate large histories with **Load More**.
+- **Auto-Initialized Pure-Go SQLite**: Uses `modernc.org/sqlite` (zero CGO) in WAL mode—automatically creates `data/airclipboard.db` and `data/uploads/` on first launch.
+- **Strictly LAN-Only by Default**: Blocks non-private/public IP addresses with `403 Forbidden` (ignores spoofable proxy headers).
+
+---
+
+## Quick Start
+
+### 1. Clone & Run
+
 ```bash
+git clone https://github.com/ChandonSK/AirClipboard.git
+cd AirClipboard
 go run .
 ```
-Or build a standalone binary:
+
+### 2. Or Build a Standalone Binary
+
+**Linux / macOS:**
 ```bash
 go build -o airclipboard .
 ./airclipboard
 ```
 
-Open `http://localhost:5003` or the printed `http://<LAN-IP>:5003` URL on any device on your network.
+**Cross-Compile from Linux:**
+```bash
+# Windows (64-bit)
+GOOS=windows GOARCH=amd64 go build -o airclipboard.exe .
 
-### Flags
-- `-port 5003` — HTTP port (default `5003`)
-- `-data ./data` — Directory for SQLite database (`airclipboard.db`) and uploaded images (`uploads/`)
-- `-allow-public=false` — Set `true` only if you intentionally want to accept non-LAN IPs
+# Linux (64-bit)
+GOOS=linux GOARCH=amd64 go build -o airclipboard-linux .
+
+# macOS (Apple Silicon)
+GOOS=darwin GOARCH=arm64 go build -o airclipboard-mac .
+```
+
+Once started, AirClipboard prints your local and LAN URLs in the terminal:
+
+```text
+AirClipboard (LAN-only) running on http://localhost:5003
+LAN access URL: http://192.168.x.x:5003
+```
+
+Open the printed `http://192.168.x.x:5003` URL in any browser on your phone, Ubuntu, Windows, or Mac connected to the same Wi-Fi/LAN.
+
+---
+
+## How to Use
+
+| Action | Desktop (Ubuntu / Windows / macOS) | Mobile (Android / iOS) |
+| :--- | :--- | :--- |
+| **Share Text** | Type in the box and click **Submit** (or `Ctrl+Enter`) | Type/paste in the box and tap **Submit** |
+| **Direct Paste (Text or Image)** | Click **Direct Paste**, or press `Ctrl+V` anywhere on the page | Tap **Direct Paste** &rarr; long-press &rarr; **Paste** in the green box |
+| **Share Screenshot / Photo** | `Ctrl+V` screenshot anywhere, drag &amp; drop, or **+ Image** | Tap **+ Image** to select from Gallery / Camera |
+| **Copy from List** | Click **Copy** / **Copy Image** | Tap **Copy** (text) or **Download** / long-press image |
+| **Search & Filter** | Type in the search box or switch **All / Text / Images** | Same on mobile |
+| **Delete** | Click **Delete** on an item, or **Clear All** to wipe all | Tap **Delete** or **Clear All** |
+
+> [!TIP]
+> You can click any LAN URL chip in the top-right header to copy it directly and send it to another device.
+
+---
+
+## Configuration Flags
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `-port` | `5003` | HTTP port to listen on |
+| `-data` | `./data` | Directory where `airclipboard.db` and `uploads/` are stored |
+| `-allow-public` | `false` | Set `-allow-public=true` only if you intentionally want to allow non-LAN/public IPs |
+
+Example with custom port and data path:
+```bash
+./airclipboard -port 8080 -data /var/lib/airclipboard
+```
+
+---
+
+## Architecture & Data Storage
+
+- **Single Binary UI**: `index.html` is embedded directly into the Go binary via `//go:embed index.html`.
+- **Persistence**:
+  - `data/airclipboard.db` — SQLite database (WAL mode) storing clip metadata and text.
+  - `data/uploads/` — Uploaded image files stored on disk (never bloated inside SQLite).
+  - Deleting an item or clearing all removes both the database record and the image file from disk.
+- **API Endpoints**:
+  - `GET /` — Embedded web UI
+  - `GET /api/info` — Port, `lanOnly` status, and detected LAN URLs
+  - `GET /api/items?q=&kind=&limit=50&offset=0` — Search, filter, and paginated clip list
+  - `POST /api/items` — Create text (`application/json`) or upload image (`multipart/form-data`)
+  - `DELETE /api/items/{id}` — Delete a single item
+  - `DELETE /api/items` — Clear all items
+  - `GET /api/events` — Server-Sent Events (SSE) stream for live multi-device sync
+  - `GET /uploads/{file}` — Serve stored images
+
+---
+
+## Testing
+
+```bash
+go test -v ./...
+```
+
+---
+
+## Author
+
+Created and maintained by **Chandon Roy**
+
+- **GitHub**: [@ChandonSK](https://github.com/ChandonSK)
+- **Email**: [chandon@skpedia.com](mailto:chandon@skpedia.com)
+- **Repository**: [https://github.com/ChandonSK/AirClipboard](https://github.com/ChandonSK/AirClipboard)
