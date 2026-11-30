@@ -43,7 +43,39 @@
 
 ## Quick Start
 
-### 1. Clone & Run
+### 1. One-Command Linux Install (Auto-Start on Boot/Login)
+
+Installs `airclipboard` into `~/.local/bin/`, stores data in `~/.local/share/airclipboard`, and creates + enables a `systemd --user` service (`airclipboard.service`) with **no `sudo` required** (requires Go 1.26+):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/install.sh | bash
+```
+
+Or from a cloned repository:
+```bash
+git clone https://github.com/ChandonSK/AirClipboard.git
+cd AirClipboard
+bash install.sh
+```
+
+Custom port or data directory:
+```bash
+AIRCLIPBOARD_PORT=8080 AIRCLIPBOARD_DATA_DIR=~/airclip-data bash install.sh
+```
+
+**Manage the background service:**
+```bash
+systemctl --user status airclipboard
+systemctl --user restart airclipboard
+journalctl --user -u airclipboard -f
+```
+
+**Uninstall:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/ChandonSK/AirClipboard/main/uninstall.sh | bash
+```
+
+### 2. Run Directly Without Installing
 
 ```bash
 git clone https://github.com/ChandonSK/AirClipboard.git
@@ -51,7 +83,7 @@ cd AirClipboard
 go run .
 ```
 
-### 2. Or Build a Standalone Binary
+### 3. Or Build a Standalone Binary
 
 **Linux / macOS:**
 ```bash
