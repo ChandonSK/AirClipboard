@@ -24,19 +24,21 @@
 
 ## Features
 
-- **Text & Image Clipboard Sharing**: Post text snippets or images (PNG, JPG, GIF, WebP, BMP up to 25 MB).
+- **Text, `.txt` File & Image Sharing**: Post text snippets, `.txt` plain-text files (up to 10 MB), or images (PNG, JPG, GIF, WebP, BMP up to 25 MB).
 - **Direct Paste Button (No Input Required)**: Click **Direct Paste** to read text or images straight from your OS clipboard and share immediately.
   - On `localhost` / HTTPS, uses the native Clipboard API (`navigator.clipboard.read()`).
   - On plain `http://<LAN-IP>:5003` (where browsers restrict `navigator.clipboard`), opens an auto-focused **Quick Paste** pad—one `Ctrl+V` or mobile **Paste** tap auto-uploads immediately.
-- **Global `Ctrl+V` / `Cmd+V`**: Press `Ctrl+V` anywhere on the page to instantly share clipboard text or screenshots.
-- **Drag & Drop + Mobile File Picker**: Drop images onto the composer or tap **+ Image** to pick a photo/screenshot from your phone.
-- **One-Click Copy, Download & Delete**:
-  - Copy text on both desktop and mobile HTTP LAN (with automatic `execCommand('copy')` fallback).
-  - Copy images (converted to PNG via `<canvas>`) or download directly, plus click any image to zoom in a lightbox modal.
-  - Delete individual clips or use **Clear All** with a custom dark-themed confirmation dialog.
+- **Global `Ctrl+V` & `Ctrl+C` Shortcuts**:
+  - Press `Ctrl+V` anywhere on the page to instantly share clipboard text, screenshots, or `.txt` files.
+  - Press `Ctrl+C` anywhere (when not editing or selecting text) to instantly copy the latest clip at the top of the list.
+- **Drag & Drop + Mobile Pickers**: Drop images or `.txt` files onto the composer, or click **Image** / **.txt** to pick files.
+- **Quick-Copy Button, Download & Delete**:
+  - Large **Copy** button right beside every clip for fast one-click copying (with HTTP LAN fallback).
+  - Copy images (converted to PNG via `<canvas>`) or download images and `.txt` files directly, plus click any image to zoom in a lightbox modal.
+  - Delete individual clips or use **Clear All** with a custom confirmation dialog.
 - **Real-Time Sync (SSE)**: Any paste or deletion updates all open devices on the network instantly without refreshing.
 - **Search, Type & Date Range Filter**: Search text, filenames, or device names; filter by `All` / `Text` / `Images` or pick a **From / To date range** (with Today / 7d / 30d presets); paginate large histories with **Load More**.
-- **Light & Dark Theme**: Minimalist neutral UI with a Light/Dark toggle saved in your browser.
+- **Light & Dark Mode**: Frosted two-column workspace with a **Dark Mode / Light Mode** toggle saved in your browser.
 - **Auto-Initialized Pure-Go SQLite**: Uses `modernc.org/sqlite` (zero CGO) in WAL mode—automatically creates `data/airclipboard.db` and `data/uploads/` on first launch.
 - **Strictly LAN-Only by Default**: Blocks non-private/public IP addresses with `403 Forbidden` (ignores spoofable proxy headers).
 
@@ -119,11 +121,11 @@ Open the printed `http://192.168.x.x:5003` URL in any browser on your phone, Ubu
 
 | Action | Desktop (Ubuntu / Windows / macOS) | Mobile (Android / iOS) |
 | :--- | :--- | :--- |
-| **Share Text** | Type in the box and click **Submit** (or `Ctrl+Enter`) | Type/paste in the box and tap **Submit** |
-| **Direct Paste (Text or Image)** | Click **Direct Paste**, or press `Ctrl+V` anywhere on the page | Tap **Direct Paste** &rarr; long-press &rarr; **Paste** in the green box |
-| **Share Screenshot / Photo** | `Ctrl+V` screenshot anywhere, drag &amp; drop, or **+ Image** | Tap **+ Image** to select from Gallery / Camera |
-| **Copy from List** | Click **Copy** / **Copy Image** | Tap **Copy** (text) or **Download** / long-press image |
-| **Search & Filter** | Type in the search box or switch **All / Text / Images** | Same on mobile |
+| **Share Text** | Type in the box and click **Send** (or `Ctrl+Enter`) | Type/paste in the box and tap **Send** |
+| **Direct Paste (Text / Image / .txt)** | Click **Direct Paste**, or press `Ctrl+V` anywhere on the page | Tap **Direct Paste** &rarr; long-press &rarr; **Paste** in the box |
+| **Share Image or `.txt` File** | `Ctrl+V` file/screenshot, drag &amp; drop, or click **Image** / **.txt** | Tap **Image** or **.txt** to select a file |
+| **Quick Copy Latest Clip** | Press `Ctrl+C` anywhere (with nothing selected) or click big **Copy** | Tap the large **Copy** button below any clip |
+| **Search & Filter** | Search box, **All / Text / Images**, or **Filter** date range | Same on mobile |
 | **Delete** | Click **Delete** on an item, or **Clear All** to wipe all | Tap **Delete** or **Clear All** |
 
 > [!TIP]
